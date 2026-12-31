@@ -128,10 +128,13 @@ before the exit, where such a lane usually begins. Under the row a small one pre
 junction's lanes; two junctions close together (an exit, then a keep on the ramp) show as steps,
 the road now framed, then each junction and how far it is.
 
-The map paints the same thing at real scale: the road's edges and lane lines over the route, and a
-blue band over the lanes to be in, 3.5 m a lane across the route's line, which is taken as the
-middle of the carriageway. The camera tilts to 60 degrees while it shows. The car's card gets the
-same row as its lane image.
+The map draws the same lanes on the road ahead: a road surface with its edges and lane lines, and a
+blue band over the lanes to be in. It is a drawing laid along the route, wider than the real road
+(three times before a freeway junction, twice in town), because at true size a lane is about 8 dp
+across at freeway zoom. The surface is opaque and hides the map's own road, so the two never have
+to line up. At the split the lane lines end and the band slides onto the road you take over the
+80 m after it (40 m in town). The camera tilts to 60 degrees while it shows and comes half a zoom
+level closer for the last 500 m. The car's card gets the same row as its lane image.
 
 Vela never says which lane the car is in. A phone has no camera on the road, and GPS is not that
 precise. Every threshold here is a dial, and `lanesNow` turns it all off (SPEC 10.2, Lanes ahead).

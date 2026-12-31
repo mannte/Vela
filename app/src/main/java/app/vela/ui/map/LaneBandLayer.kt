@@ -1,8 +1,10 @@
 package app.vela.ui.map
 
+import app.vela.core.model.LatLng
 import app.vela.core.nav.LaneBand
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -11,80 +13,73 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiPolygon
 import org.maplibre.geojson.Point
 
 /**
- * The lane band (SPEC 10.2, Lanes ahead): near a lane decision the road's edges and lane lines are
- * drawn over the route, and a blue band over the lanes to use, at real scale ([LaneBand] pieces,
- * offsets in meters across the line). From z15, faded in. The data changes when the band does,
- * every couple of hundred meters, never per frame.
+ * The lane band (SPEC 10.2, Lanes ahead): near a lane decision an opaque road surface over the
+ * route line, a blue band over the lanes to use, and the road's edges and lane lines, as
+ * [LaneBand.draw] worked them out on the ground. From z15, faded in. The data changes when the
+ * band does, every couple of hundred meters, never per frame.
  */
 internal object LaneBandLayer {
     private const val SRC = "vela-lane-src"
-    /** Meters per dp at z0 on the equator; times cos(latitude) elsewhere. */
-    private const val M_PER_DP_Z0_EQ = 78271.5
     const val MIN_ZOOM = 15f
 
-    private var last: List<LaneBand.Piece>? = null
+    private var last: LaneBand.Drawing? = null
 
     fun clear(style: Style) {
-        MapLayerOrder.LANE_BAND.forEach { runCatching { style.removeLayer(it) } }
+        removeLayers(style)
         runCatching { style.removeSource(SRC) }
         last = null
     }
 
-    fun apply(style: Style, pieces: List<LaneBand.Piece>, dark: Boolean) {
-        if (pieces === last && style.getSource(SRC) != null) return
-        if (pieces.isEmpty()) { clear(style); return }
-        val lat = pieces.first().points.first().lat
-        val fc = FeatureCollection.fromFeatures(pieces.flatMap { p ->
-            val line = LineString.fromLngLats(p.points.map { Point.fromLngLat(it.lng, it.lat) })
-            listOf(Feature.fromGeometry(line).apply { addStringProperty("k", "band"); addNumberProperty("off", p.offsetM); addNumberProperty("w", p.widthM) }) +
-                p.lineOffsetsM.map { o -> Feature.fromGeometry(line).apply { addStringProperty("k", "line"); addNumberProperty("off", o) } } +
-                p.edgeOffsetsM.map { o -> Feature.fromGeometry(line).apply { addStringProperty("k", "edge"); addNumberProperty("off", o) } }
-        })
+    private fun removeLayers(style: Style) = MapLayerOrder.LANE_BAND.forEach { runCatching { style.removeLayer(it) } }
+
+    /** Draws [d], or takes the band off for null. Called again with the same drawing, it only
+     *  seats the layers above any route piece that has come in over them. */
+    fun apply(style: Style, d: LaneBand.Drawing?, dark: Boolean) {
+        if (d == null) { if (last != null || style.getSource(SRC) != null) clear(style); return }
         val src = style.getSourceAs<GeoJsonSource>(SRC)
-        if (src == null) {
-            style.addSource(GeoJsonSource(SRC, fc, GeoJsonOptions().withMaxZoom(18)))
-            addLayers(style, lat, dark)
-        } else src.setGeoJson(fc)
-        last = pieces
+        if (src == null) style.addSource(GeoJsonSource(SRC, features(d), GeoJsonOptions().withMaxZoom(18)))
+        else if (d !== last) src.setGeoJson(features(d))
+        last = d
+        if (MapLayerOrder.laneBandNeedsSeat(StyleStack(style))) {
+            removeLayers(style)
+            addLayers(style, dark)
+        }
     }
 
-    private fun addLayers(style: Style, lat: Double, dark: Boolean) {
-        val mPerDp = M_PER_DP_Z0_EQ * kotlin.math.cos(Math.toRadians(lat))
-        fun meters(prop: Expression) = Expression.interpolate(
-            Expression.exponential(2f), Expression.zoom(),
-            Expression.stop(12, Expression.product(prop, Expression.literal(Math.pow(2.0, 12.0) / mPerDp))),
-            Expression.stop(22, Expression.product(prop, Expression.literal(Math.pow(2.0, 22.0) / mPerDp))),
+    private fun features(d: LaneBand.Drawing): FeatureCollection {
+        fun pt(p: LatLng) = Point.fromLngLat(p.lng, p.lat)
+        // A quad from each cross-section to the next: one long outline could cross itself in a bend.
+        fun strip(k: String, l: (LaneBand.Section) -> LatLng, r: (LaneBand.Section) -> LatLng) = Feature.fromGeometry(
+            MultiPolygon.fromLngLats(d.sections.zipWithNext { a, b -> listOf(listOf(pt(l(a)), pt(r(a)), pt(r(b)), pt(l(b)), pt(l(a)))) }),
+        ).apply { addStringProperty("k", k) }
+        fun line(k: String, pts: List<LatLng>) = Feature.fromGeometry(LineString.fromLngLats(pts.map(::pt))).apply { addStringProperty("k", k) }
+        return FeatureCollection.fromFeatures(
+            listOf(
+                strip("road", { it.left }, { it.right }), strip("band", { it.bandLeft }, { it.bandRight }),
+                line("edge", d.sections.map { it.left }), line("edge", d.sections.map { it.right }),
+            ) + d.laneLines.map { line("line", it) },
         )
-        val off = PropertyFactory.lineOffset(meters(Expression.coalesce(Expression.get("off"), Expression.literal(0))))
+    }
+
+    private fun addLayers(style: Style, dark: Boolean) {
         val fade = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(MIN_ZOOM, 0f), Expression.stop(MIN_ZOOM + 0.7f, 1f))
-        val thin = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(15, 0.8f), Expression.stop(18, 1.6f), Expression.stop(20, 2.6f))
-        val paint = if (dark) "#D5DEE8" else "#FFFFFF"
+        val thin = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(15, 1f), Expression.stop(18, 2.4f), Expression.stop(20, 4f))
         fun kind(k: String) = Expression.eq(Expression.get("k"), Expression.literal(k))
+        // No antialiasing: it would draw a hairline where two quads meet. The lines cover the edges.
+        fun fill(color: String) = arrayOf(PropertyFactory.fillColor(color), PropertyFactory.fillAntialias(false), PropertyFactory.fillOpacity(fade))
+        fun stroke() = arrayOf(
+            PropertyFactory.lineColor("#FFFFFF"), PropertyFactory.lineWidth(thin), PropertyFactory.lineOpacity(fade),
+            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+        )
         val layers = listOf(
-            LineLayer("vela-lane-edges", SRC).apply {
-                setFilter(kind("edge"))
-                setProperties(PropertyFactory.lineColor(paint), PropertyFactory.lineWidth(thin), off, PropertyFactory.lineOpacity(fade))
-            },
-            LineLayer("vela-lane-lines", SRC).apply {
-                setFilter(kind("line"))
-                setProperties(
-                    PropertyFactory.lineColor(paint), PropertyFactory.lineWidth(thin), off,
-                    PropertyFactory.lineDasharray(arrayOf(4f, 6f)), PropertyFactory.lineOpacity(Expression.product(fade, Expression.literal(0.85f))),
-                )
-            },
-            LineLayer("vela-lane-band", SRC).apply {
-                setFilter(kind("band"))
-                setProperties(
-                    PropertyFactory.lineColor("#2F6FE4"),
-                    PropertyFactory.lineWidth(meters(Expression.coalesce(Expression.get("w"), Expression.literal(0)))),
-                    off,
-                    PropertyFactory.lineCap(Property.LINE_CAP_BUTT), PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                    PropertyFactory.lineOpacity(Expression.product(fade, Expression.literal(0.7f))),
-                )
-            },
+            FillLayer("vela-lane-road", SRC).apply { setFilter(kind("road")); setProperties(*fill(if (dark) "#39424E" else "#7C8794")) },
+            FillLayer("vela-lane-band", SRC).apply { setFilter(kind("band")); setProperties(*fill("#2F6FE4")) },
+            LineLayer("vela-lane-edges", SRC).apply { setFilter(kind("edge")); setProperties(*stroke()) },
+            LineLayer("vela-lane-lines", SRC).apply { setFilter(kind("line")); setProperties(*stroke(), PropertyFactory.lineDasharray(arrayOf(5f, 6f))) },
         )
         var slot = MapLayerOrder.laneBand(StyleStack(style))
         for (l in layers) {

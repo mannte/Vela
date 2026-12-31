@@ -41,8 +41,8 @@ object MapLayerOrder {
     const val NAV_TURN_CARD = "vela-nav-turn-card"
     const val NAV_SHIELDS = "vela-nav-shields"
     const val TURN_ARROWS_CASING = "vela-turn-arrows-casing"
-    /** The lane band and the road's lane lines near a lane decision (LaneBandLayer), bottom to top. */
-    val LANE_BAND = listOf("vela-lane-edges", "vela-lane-lines", "vela-lane-band")
+    /** The road, the band and the lane lines near a lane decision (LaneBandLayer), bottom to top. */
+    val LANE_BAND = listOf("vela-lane-road", "vela-lane-band", "vela-lane-edges", "vela-lane-lines")
     const val ROAD_SHIELD_US = "road_shield_us"
     const val EXIT_SHIELD = "vela-exit-shield"
     const val SATELLITE = "vela-sat"
@@ -156,8 +156,8 @@ object MapLayerOrder {
             setOf("vela-gpx-track-casing", "vela-gpx-track", "vela-transit-prev-walk", "vela-transit-prev-ride", "vela-transit-prev-stops"),
         ),
         Group("route", 76, ROUTE_PIECES.toSet() + setOf("vela-route-traffic", "vela-route-dash", "vela-route-dash-past") + CAR_ROUTE.drop(1)),
-        Group("lane band", 77, LANE_BAND.toSet()),
         Group("turn arrows", 78, CAR_ARROWS.toSet(), listOf("vela-turn-arrows")),
+        Group("lane band", 79, LANE_BAND.toSet()),
         Group("route shields", 80, setOf(NAV_SHIELDS, CAR_SHIELDS)),
         Group("traffic controls", 82, setOf(CONTROLS)),
         Group("basemap places", 100, setOf("vela-osm-parking"), listOf("poi")),
@@ -370,11 +370,22 @@ object MapLayerOrder {
         stack.layers.firstOrNull { it.id in CAMERA_BADGES || it.id == CONTROLS_CLAIM || it.id == AMBIENT }?.id
             ?.let { Slot.Below(it) } ?: Slot.Top
 
-    /** The lane band: over the route line, under the turn arrows. */
+    /** What the lane band covers: the route line and its turn arrows (heads are symbols). */
+    private fun underLaneBand(l: LayerInfo) =
+        (l.id.startsWith("vela-route") && !l.symbol) || l.id.startsWith("vela-turn-arrows")
+
+    /** The lane band: over the route line and the turn arrows, which are drawn at the line's width. */
     fun laneBand(stack: LayerStack): Slot =
-        stack.firstOf(TURN_ARROWS_CASING)?.let { Slot.Below(it) }
-            ?: stack.layers.lastOrNull { it.id.startsWith("vela-route") && !it.symbol }?.id?.let { Slot.Above(it) }
+        stack.layers.lastOrNull(::underLaneBand)?.id?.let { Slot.Above(it) }
+            ?: firstLabel(stack)?.let { Slot.Below(it) }
             ?: Slot.Top
+
+    /** True when a band layer is missing or a route piece or arrow has come in above them since. */
+    fun laneBandNeedsSeat(stack: LayerStack): Boolean {
+        val layers = stack.layers
+        val mine = LANE_BAND.map { id -> layers.indexOfFirst { it.id == id } }
+        return mine.any { it < 0 } || layers.indexOfLast(::underLaneBand) > mine.min()
+    }
 
     /** The turn arrows sit on the topmost route line piece, symbols (the route's dots) skipped. */
     fun turnArrows(stack: LayerStack): Slot =

@@ -58,6 +58,10 @@ object LaneAhead {
         val okMinCityM: Double = OK_MIN_CITY_M,
         val exitOnlyM: Double = EXIT_ONLY_M,
         val chainM: Double = CHAIN_M,
+        val bandScale: Double = BAND_SCALE,
+        val bandScaleCity: Double = BAND_SCALE_CITY,
+        val bandZoom: Double = BAND_ZOOM,
+        val bandZoomM: Double = BAND_ZOOM_M,
     ) {
         companion object {
             fun current(): Dials {
@@ -71,6 +75,10 @@ object LaneAhead {
                     okMinCityM = c.tune("lanesOkMinCityM", OK_MIN_CITY_M).coerceIn(20.0, 500.0),
                     exitOnlyM = c.tune("lanesExitOnlyM", EXIT_ONLY_M).coerceIn(100.0, 2000.0),
                     chainM = c.tune("lanesChainM", CHAIN_M).coerceIn(100.0, 3000.0),
+                    bandScale = c.tune("lanesBandScale", BAND_SCALE).coerceIn(1.0, 6.0),
+                    bandScaleCity = c.tune("lanesBandScaleCity", BAND_SCALE_CITY).coerceIn(1.0, 6.0),
+                    bandZoom = c.tune("lanesBandZoom", BAND_ZOOM).coerceIn(0.0, 2.0),
+                    bandZoomM = c.tune("lanesBandZoomM", BAND_ZOOM_M).coerceIn(0.0, 2000.0),
                 )
             }
         }
@@ -88,10 +96,16 @@ object LaneAhead {
     const val EXIT_ONLY_M = 400.0
     /** Two lane decisions closer than this are shown as steps. */
     const val CHAIN_M = 1000.0
+    /** How many times their true width the map draws the lanes, before a freeway and a city junction. */
+    const val BAND_SCALE = 3.0
+    const val BAND_SCALE_CITY = 2.0
+    /** The drive camera comes this many zoom levels closer, this far before the junction. */
+    const val BAND_ZOOM = 0.5
+    const val BAND_ZOOM_M = 500.0
     /** At or above this speed a junction is treated as a freeway one, in m/s (about 70 km/h). */
     const val FAST_MPS = 19.4
 
-    private val FREEWAY_TYPES = setOf(
+    internal val FREEWAY_TYPES = setOf(
         ManeuverType.RAMP_LEFT, ManeuverType.RAMP_RIGHT, ManeuverType.FORK_LEFT, ManeuverType.FORK_RIGHT,
         ManeuverType.KEEP_LEFT, ManeuverType.KEEP_RIGHT, ManeuverType.MERGE,
     )

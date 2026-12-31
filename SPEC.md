@@ -11289,12 +11289,24 @@ turns all of it off and brings back the junction's lanes.
   junction"). Two or more decisions within `lanesChainM` (1,000 m) of each other show as steps:
   the road now, framed, then each junction's lanes with its distance.
 - The phone never says which lane the car is in: it has no camera, and GPS is not that precise.
-- The map draws the band (`LaneBand`, `LaneBandLayer`): from 40 m behind the car to 150 m past
-  the junction, the road's edges and dashed lane lines over the route, and a blue band (70%) over
-  the USE lanes, offset across the line at 3.5 m a lane, from z14.5, faded in to z15.7. The line
-  is taken as the carriageway's middle. Past the junction the band is the usable lanes' width on
-  the line. It is worked out again every 200 m of travel and at each step, never per fix. While
-  it shows the drive camera tilts to `lanesBandTilt` (60 degrees) instead of 55.
+- The map draws the lanes (`LaneBand`, `LaneBandLayer`): from 60 m behind the car to 150 m past
+  the junction, an opaque road surface over the route line, a blue band over the USE lanes, white
+  road edges and dashed lane lines, from z14.5, faded in from z15 to z15.7. The surface is a drawing
+  centered on the route's line. The line is not always the carriageway's middle and the basemap draws
+  roads at a width of its own, so the lanes are drawn `lanesBandScale` (3) times their true 3.5 m
+  before a freeway junction (a ramp, fork, keep or merge) and `lanesBandScaleCity` (2) times before
+  any other, and the surface hides the road under it. It also covers the route's traffic colors.
+- The shape is worked out as points on the ground every 10 m (5 m in a city) on the line averaged
+  over three points each way, not as a line offset, which spikes at close vertices. A change of
+  lanes is spread over the 80 m after it (40 m in a city), never before it. At the split the lane
+  lines end and the surface and band slide onto the road taken over the same distance, then narrow
+  to true width.
+- It is worked out again every 200 m of travel and at each step, never per fix. It sits above the
+  route line and the turn arrows. Route pieces that arrive during the drive are placed over it, so
+  the order is checked every second and the band seated again (`MapLayerOrder.laneBandNeedsSeat`).
+- While it shows the drive camera tilts to `lanesBandTilt` (60 degrees) instead of 55, and in the
+  last `lanesBandZoomM` (500 m) it comes `lanesBandZoom` (0.5) zoom levels closer than the speed's
+  zoom. Zoom to the next turn and a pinched zoom still win.
 - Android Auto: the card's lane image is the same row (`LaneImage.buildNow`, `CarLaneCard`), a
   lane's directions recommended when it is USE. The car map draws no band.
 - `roadSigns` keeps the ref's label for one route unless the text's has a direction the ref's
@@ -13070,7 +13082,11 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `keepUpdatingNotice` | unset | 1 on, 0 off; unset or below 0 follows the date | remote+adb | `KeepUpdating.kt` | the one-time "Keep Vela updating" notice on a phone with Google's verifier; unset, it shows from `keepUpdatingNoticeFrom` on (15, Keep Vela updating) |
 | `keepUpdatingNoticeFrom` | 20822 (2027-01-04) | 20454 to 22279 (2026-01-01 to 2030-12-31) | remote+adb | `KeepUpdating.kt` | the first day, in days since 1970-01-01 on the phone's calendar, that the "Keep Vela updating" notice shows while `keepUpdatingNotice` is unset (15, Keep Vela updating) |
 | `keepUpdatingShow` | unset | 1 or 2, else none | adb-only | `KeepUpdating.kt` | shows the "Keep Vela updating" notice (1) or the "The update didn't install" message (2) at this launch on any phone, past every other test, and Settings > About's row as on a phone that checks (15, Keep Vela updating) |
+| `lanesBandScale` | 3 (`LaneAhead.BAND_SCALE`) | 1 to 6 | remote+adb | `LaneAhead.kt` | how many times their true width the map draws the lanes before a freeway junction (10.2, Lanes ahead) |
+| `lanesBandScaleCity` | 2 (`LaneAhead.BAND_SCALE_CITY`) | 1 to 6 | remote+adb | `LaneAhead.kt` | and before any other junction |
 | `lanesBandTilt` | 60 (`LaneGuide.BAND_TILT_DEG`) | 0 to 60 | remote+adb | `LaneGuide.kt` | the drive camera's tilt in degrees while the lane band shows (10.2, Lanes ahead) |
+| `lanesBandZoom` | 0.5 (`LaneAhead.BAND_ZOOM`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera comes closer near a lane decision (10.2, Lanes ahead); 0 leaves the zoom alone |
+| `lanesBandZoomM` | 500 (`LaneAhead.BAND_ZOOM_M`) | 0 to 2000 | remote+adb | `LaneAhead.kt` | how far before the junction it does |
 | `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this show as steps (10.2, Lanes ahead) |
 | `lanesExitOnlyM` | 400 (`LaneAhead.EXIT_ONLY_M`) | 100 to 2000 | remote+adb | `LaneAhead.kt` | with no road lanes from a region file, a single exit-only lane shows from this far before its junction (10.2, Lanes ahead) |
 | `lanesHeal` | 1 | switch | remote+adb | `RouteHeal.kt` | a reroute's route whose matched stretches went without lane detail is re-checked on the fast cadence and the same course with lanes replaces it (4.6, Rechecks and faster routes); 0 keeps it |

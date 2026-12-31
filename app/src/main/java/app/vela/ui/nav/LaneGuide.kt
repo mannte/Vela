@@ -24,13 +24,21 @@ object LaneGuide {
     private var job: Job? = null
     private var asked: Route? = null
 
-    /** The lane band for the map ([app.vela.core.nav.LaneBand]), empty when there is none. */
-    private val _band = MutableStateFlow<List<app.vela.core.nav.LaneBand.Piece>>(emptyList())
-    val band: StateFlow<List<app.vela.core.nav.LaneBand.Piece>> = _band
-    internal fun setBand(p: List<app.vela.core.nav.LaneBand.Piece>) {
-        if (_band.value != p) _band.value = p
-        if (p.isNotEmpty()) bandTiltDeg = app.vela.core.config.CalibrationStore.latest.tune("lanesBandTilt", BAND_TILT_DEG).coerceIn(0.0, 60.0)
+    /** The lane band for the map ([app.vela.core.nav.LaneBand]), null when there is none. */
+    private val _band = MutableStateFlow<app.vela.core.nav.LaneBand.Drawing?>(null)
+    val band: StateFlow<app.vela.core.nav.LaneBand.Drawing?> = _band
+    internal fun setBand(d: app.vela.core.nav.LaneBand.Drawing?, zoom: Double = 0.0) {
+        if (_band.value !== d) {
+            _band.value = d
+            if (d != null) bandTiltDeg = app.vela.core.config.CalibrationStore.latest.tune("lanesBandTilt", BAND_TILT_DEG).coerceIn(0.0, 60.0)
+        }
+        zoomStep = if (d == null) 0.0 else zoom
     }
+
+    /** Zoom levels the drive camera comes closer by, near the junction (dials `lanesBandZoom`,
+     *  `lanesBandZoomM`); 0 with no band. */
+    @Volatile var zoomStep: Double = 0.0
+        private set
 
     /** The drive camera's tilt while the band shows, degrees (dial `lanesBandTilt`). */
     @Volatile var bandTiltDeg: Double = BAND_TILT_DEG
@@ -73,7 +81,7 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     val steps = androidx.compose.runtime.remember(route) { route?.maneuvers }
     val cum = androidx.compose.runtime.remember(route) { route?.polyline?.let(app.vela.core.nav.RouteProjection::cumulative) }
     if (!enabled || steps == null || cum == null || !dials.on || state.nav.offRoute) {
-        androidx.compose.runtime.SideEffect { LaneGuide.setBand(emptyList()) }
+        androidx.compose.runtime.SideEffect { LaneGuide.setBand(null) }
         return LaneCard(null, false)
     }
     val next = state.nav.stepIndex
@@ -86,12 +94,12 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     // arrives: a source update re-lays the layer, so never per fix.
     val bucket = (state.nav.traveledM / BAND_EVERY_M).toInt()
     val band = androidx.compose.runtime.remember(route, next, bucket, profile, advice != null) {
-        if (advice == null) emptyList()
-        else app.vela.core.nav.LaneBand.pieces(
+        if (advice == null) null
+        else app.vela.core.nav.LaneBand.draw(
             route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
         )
     }
-    androidx.compose.runtime.SideEffect { LaneGuide.setBand(band) }
+    androidx.compose.runtime.SideEffect { LaneGuide.setBand(band, if (state.nav.distanceToNextManeuver <= dials.bandZoomM) dials.bandZoom else 0.0) }
     return LaneCard(advice, held)
 }
 

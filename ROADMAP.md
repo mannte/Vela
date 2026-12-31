@@ -427,7 +427,7 @@ Each says what a check would look at. Take one off the list when it has been see
   10.2, Lanes ahead, dial `lanesNow`): unit tests and a simulated drive. Not yet seen on a real
   drive: a freeway exit with a downloaded region (the exit lane appears where it begins), the same
   exit with no region (the estimate), an exit then a keep on the ramp (the steps), and whether the
-  band sits on the right lanes where the route's line is off the carriageway's middle.
+  drawn road, wider than the real one, reads well beside a parallel road.
 
 #### Leaving a lot, and re-checks
 

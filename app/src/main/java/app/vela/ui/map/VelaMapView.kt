@@ -3569,9 +3569,14 @@ fun VelaMapView(
     LaunchedEffect(styleRef, darkTheme) {
         val style = styleRef ?: return@LaunchedEffect
         try {
-            app.vela.ui.nav.LaneGuide.band.collect { p ->
-                if (style.isFullyLoaded) runCatching { LaneBandLayer.apply(style, p, darkTheme) }
-                    .onFailure { android.util.Log.w("VelaLanes", "band: not drawn", it) }
+            // Looked at again every second while it shows: the route's pieces arrive with the drive,
+            // each placed over the band, which is then seated above them again.
+            app.vela.ui.nav.LaneGuide.band.collectLatest { d ->
+                do {
+                    if (style.isFullyLoaded) runCatching { LaneBandLayer.apply(style, d, darkTheme) }
+                        .onFailure { android.util.Log.w("VelaLanes", "band: not drawn", it) }
+                    kotlinx.coroutines.delay(1000)
+                } while (d != null)
             }
         } finally {
             if (style.isFullyLoaded) runCatching { LaneBandLayer.clear(style) }
@@ -4041,10 +4046,10 @@ fun VelaMapView(
                         !navUserTilt[0].isNaN() -> navUserTilt[0]
                         // Near a lane decision the lane band is drawn: tilt further, so the lanes ahead
                         // spread out (SPEC 10.2, Lanes ahead). MapLibre's ceiling is 60.
-                        app.vela.ui.nav.LaneGuide.band.value.isNotEmpty() -> app.vela.ui.nav.LaneGuide.bandTiltDeg
+                        app.vela.ui.nav.LaneGuide.band.value != null -> app.vela.ui.nav.LaneGuide.bandTiltDeg
                         else -> 55.0
                     }
-                    val speedZoom = NavFraming.zoom(18.5 - (navZoomSpeed[0] / 30f) * (18.5 - 15.8), navPuck.framer.zoomOffset) // even closer default (user 2026-07-15, was 18.0-15.5); speed still zooms out
+                    val speedZoom = NavFraming.zoom(18.5 - (navZoomSpeed[0] / 30f) * (18.5 - 15.8), navPuck.framer.zoomOffset) + app.vela.ui.nav.LaneGuide.zoomStep // even closer default (user 2026-07-15, was 18.0-15.5); speed still zooms out
                     // MapLibre holds the pitch under a ceiling set by the top padding (SPEC 4.7, Tilt):
                     // the camera then sits below the eased target. The turn framing takes the tilt
                     // the camera really holds, or it zooms in for ground the rows never reach.
@@ -6251,7 +6256,7 @@ fun VelaMapView(
                         lastNavBearing = brg
                         val rawSp = (mySpeed ?: 0f).coerceIn(0f, 30f)
                         navZoomSpeed[0] += (rawSp - navZoomSpeed[0]) * 0.3f
-                        val speedZoom = NavFraming.zoom(18.5 - (navZoomSpeed[0] / 30f) * (18.5 - 15.8), navPuck.framer.zoomOffset) // even closer default (user 2026-07-15, was 18.0-15.5); speed still zooms out
+                        val speedZoom = NavFraming.zoom(18.5 - (navZoomSpeed[0] / 30f) * (18.5 - 15.8), navPuck.framer.zoomOffset) + app.vela.ui.nav.LaneGuide.zoomStep // even closer default (user 2026-07-15, was 18.0-15.5); speed still zooms out
                         // The same zoom to the next turn as the ticker's, so a reroute does not
                         // zoom in while the car is off the line and back out when it is on the new one.
                         val zoom = when {

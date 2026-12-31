@@ -2,39 +2,57 @@ package app.vela.core.nav
 
 import app.vela.core.model.LatLng
 import app.vela.core.model.Maneuver
+import kotlin.math.cos
+import kotlin.math.hypot
 
 /**
- * The lane band on the map (SPEC 10.2, Lanes ahead): the route line from the car to a little past
- * the next lane decision, cut into [Piece]s that each say where the usable lanes sit across the
- * road there ([Piece.offsetM], right of the line's direction, and [Piece.widthM]) and where the
- * road's lane lines are ([Piece.lineOffsetsM]). The map draws the band over the lanes to use and
- * the lane lines over the road, so the route shows in its lanes.
+ * The lane band on the map (SPEC 10.2, Lanes ahead): from a little behind the car to a little past
+ * the next lane decision, a road surface laid over the route line with its lane lines, and the
+ * band over the lanes to use. Lanes are drawn wider than they are ([LaneAhead.Dials.bandScale]),
+ * so the surface covers the basemap's road and nothing has to line up with it.
  *
- * The line is taken as the middle of the carriageway, and every lane [LANE_M] wide.
+ * Everything is worked out as points on the ground, never as a line offset in the renderer, which
+ * spikes at close vertices.
  */
 object LaneBand {
-    /** A lane's width, meters (a European motorway lane is 3.5 m, a US one 3.66 m). */
+    /** A lane's true width, meters (a European motorway lane is 3.5 m, a US one 3.66 m). */
     const val LANE_M = 3.5
-    /** How far apart the band is worked out along the line, meters. */
-    const val STEP_M = 30.0
+    /** How far apart the lanes are asked for along the line, meters. */
+    const val ADVICE_M = 30.0
     /** How far past the junction the band runs on, onto the road taken, meters. */
     const val PAST_M = 150.0
     /** How far behind the car it starts, so it reaches under the puck, meters. */
-    const val BEHIND_M = 40.0
+    const val BEHIND_M = 60.0
+    /** A change of lanes, the slide onto the road taken included, is spread over this many meters
+     *  after it, never before it: a band that slid early would say to leave early. */
+    const val SLIDE_FREEWAY_M = 80.0
+    const val SLIDE_CITY_M = 40.0
+    /** The spacing of the drawn points, meters. The line is averaged over three each way. */
+    const val POINT_FREEWAY_M = 10.0
+    const val POINT_CITY_M = 5.0
+    private const val SMOOTH = 3
 
-    data class Piece(
-        val points: List<LatLng>,
-        val offsetM: Double,
-        val widthM: Double,
-        val lineOffsetsM: List<Double>,
-        val edgeOffsetsM: List<Double>,
+    /** One cross-section: the road's two edges and the band's two, on the ground. */
+    data class Section(
+        val atM: Double,
+        val left: LatLng, val right: LatLng,
+        val bandLeft: LatLng, val bandRight: LatLng,
     )
 
+    /** What the map draws: the road and band from section to section, and the [laneLines]. */
+    data class Drawing(val sections: List<Section>, val laneLines: List<List<LatLng>>)
+
+    /** Lanes from [from] to [to] along the line: [count] of them, [first] to [last] to use. */
+    private class Cut(val from: Double, val to: Double, val count: Int, val first: Int, val last: Int) {
+        val edges = doubleArrayOf(-count / 2.0, count / 2.0, first - count / 2.0, last + 1 - count / 2.0)
+        fun same(o: Cut) = count == o.count && first == o.first && last == o.last
+    }
+
     /**
-     * The band for a car at [carM] meters along [line] ([cum] its cumulative meters), [toNextM]
-     * before step [next] of [steps], or empty when [LaneAhead] has no advice there.
+     * The drawing for a car at [carM] meters along [line] ([cum] its cumulative meters), [toNextM]
+     * before step [next] of [steps], or null when [LaneAhead] has no advice there.
      */
-    fun pieces(
+    fun draw(
         line: List<LatLng>,
         cum: DoubleArray,
         steps: List<Maneuver>,
@@ -44,54 +62,103 @@ object LaneBand {
         speedMps: Double?,
         profile: LaneProfile?,
         dials: LaneAhead.Dials,
-    ): List<Piece> {
-        if (line.size < 2 || cum.size != line.size) return emptyList()
-        val junction = carM + toNextM
-        data class Cut(val from: Double, val to: Double, val off: Double, val w: Double, val count: Int)
+    ): Drawing? {
+        if (line.size < 2 || cum.size != line.size) return null
+        val junction = minOf(carM + toNextM, cum.last())
+        val start = maxOf(0.0, carM - BEHIND_M)
         val cuts = ArrayList<Cut>()
-        var x = maxOf(0.0, carM - BEHIND_M)
+        var x = start
         while (x < junction) {
-            val to = minOf(junction, x + STEP_M)
-            val a = LaneAhead.advise(steps, next, junction - x, speedMps, profile, x, dials)
+            val to = minOf(junction, x + ADVICE_M)
+            val at = maxOf(x, minOf(carM, junction)) // behind the car, the car's own lanes
+            val a = LaneAhead.advise(steps, next, junction - at, speedMps, profile, at, dials)
             val band = a?.band
-            if (a != null && band != null) {
-                val c = a.now.size
-                val off = ((band.first + band.last) / 2.0 - (c - 1) / 2.0) * LANE_M
-                val w = (band.last - band.first + 1) * LANE_M
-                val last = cuts.lastOrNull()
-                if (last != null && last.to >= x - 1e-6 && last.off == off && last.w == w && last.count == c) cuts[cuts.lastIndex] = last.copy(to = to)
-                else cuts += Cut(x, to, off, w, c)
-            }
+            val last = cuts.lastOrNull()
+            // No answer for a stretch: the lanes before it go on.
+            val c = if (band != null) Cut(x, to, a.now.size, band.first, band.last)
+                else Cut(x, to, last?.count ?: return null, last.first, last.last)
+            if (last != null && last.same(c)) cuts[cuts.lastIndex] = Cut(last.from, to, c.count, c.first, c.last) else cuts += c
             x = to
         }
-        if (cuts.isEmpty()) return emptyList()
-        // On past the junction: the lanes it leads into, centered on the line of the road taken.
+        if (cuts.isEmpty()) return null
+        // By the kind of junction, not the speed, so braking for a turn does not change the size.
+        val fast = steps[next].type in LaneAhead.FREEWAY_TYPES
         val into = steps.getOrNull(next)?.lanes?.count { it.valid } ?: 0
-        if (into > 0) cuts += Cut(junction, minOf(cum.last(), junction + PAST_M), 0.0, into * LANE_M, into)
-        return cuts.mapNotNull { c ->
-            val pts = slice(line, cum, c.from, c.to)
-            if (pts.size < 2) return@mapNotNull null
-            val half = c.count / 2.0
-            Piece(
-                pts, c.off, c.w,
-                (1 until c.count).map { k -> (k - half) * LANE_M },
-                listOf(-half * LANE_M, half * LANE_M),
-            )
+        val end = if (into > 0) minOf(cum.last(), junction + PAST_M) else junction
+        if (end > junction) cuts += Cut(junction, end, into, 0, into - 1)
+
+        val step = if (fast) POINT_FREEWAY_M else POINT_CITY_M
+        val n = maxOf(2, kotlin.math.ceil((end - start) / step).toInt() + 1)
+        val s = DoubleArray(n) { minOf(end, start + it * step) }
+        val origin = RouteProjection.pointAt(line, cum, start)
+        val mLat = 111_320.0
+        val mLng = mLat * cos(Math.toRadians(origin.lat))
+        val rx = DoubleArray(n); val ry = DoubleArray(n)
+        for (i in 0 until n) {
+            val p = RouteProjection.pointAt(line, cum, s[i])
+            rx[i] = (p.lng - origin.lng) * mLng; ry[i] = (p.lat - origin.lat) * mLat
         }
+        val cx = smooth(rx); val cy = smooth(ry)
+
+        // The four edges in lanes from the middle, each the average over the slide behind it.
+        val slide = if (fast) SLIDE_FREEWAY_M else SLIDE_CITY_M
+        val back = (slide / step).toInt()
+        val cutOf = IntArray(n)
+        var c = 0
+        for (i in 0 until n) { while (c < cuts.lastIndex && s[i] >= cuts[c].to) c++; cutOf[i] = c }
+        val edges = Array(n) { i ->
+            DoubleArray(4) { k ->
+                var sum = 0.0
+                for (j in i - back..i) sum += cuts[cutOf[maxOf(0, j)]].edges[k]
+                sum / (back + 1)
+            }
+        }
+        // Lanes are drawn wide up to the slide's end, then narrow to true size where the band stops.
+        val scale = if (fast) dials.bandScale else dials.bandScaleCity
+        val narrowFrom = junction + slide
+        fun laneM(m: Double): Double {
+            val t = if (m <= narrowFrom || end <= narrowFrom) 0.0 else (m - narrowFrom) / (end - narrowFrom)
+            return LANE_M * (scale + (1.0 - scale) * t)
+        }
+        val nx = DoubleArray(n); val ny = DoubleArray(n) // to the right of travel
+        for (i in 0 until n) {
+            val a = maxOf(0, i - 1); val b = minOf(n - 1, i + 1)
+            val dx = cx[b] - cx[a]; val dy = cy[b] - cy[a]
+            val len = hypot(dx, dy)
+            if (len > 1e-6) { nx[i] = dy / len; ny[i] = -dx / len } else if (i > 0) { nx[i] = nx[i - 1]; ny[i] = ny[i - 1] }
+        }
+        /** The points [off] lanes right of the middle; one that would run backward, inside a bend
+         *  tighter than the offset, stays where the last one was. */
+        fun side(from: Int, to: Int, off: (Int) -> Double): List<LatLng> {
+            var px = 0.0; var py = 0.0
+            return (from..to).map { i ->
+                val o = off(i) * laneM(s[i])
+                val qx = cx[i] + nx[i] * o; val qy = cy[i] + ny[i] * o
+                // Forward is the right-hand normal turned left.
+                if (i == from || (qx - px) * -ny[i] + (qy - py) * nx[i] >= 0) { px = qx; py = qy }
+                LatLng(origin.lat + py / mLat, origin.lng + px / mLng)
+            }
+        }
+        val sides = (0..3).map { k -> side(0, n - 1) { edges[it][k] } }
+        val sections = (0 until n).map { Section(s[it], sides[0][it], sides[1][it], sides[2][it], sides[3][it]) }
+        val lines = ArrayList<List<LatLng>>()
+        for ((ci, cut) in cuts.withIndex()) {
+            if (cut.from >= junction) break // the lane lines end at the split
+            val a = cutOf.indexOfFirst { it == ci }
+            if (a < 0) continue
+            val b = minOf(n - 1, cutOf.indexOfLast { it == ci } + 1)
+            if (b > a) for (k in 1 until cut.count) {
+                lines += side(a, b) { edges[it][0] + (edges[it][1] - edges[it][0]) * k / cut.count }
+            }
+        }
+        return Drawing(sections, lines)
     }
 
-    /** The part of [line] from [fromM] to [toM] along it. */
-    fun slice(line: List<LatLng>, cum: DoubleArray, fromM: Double, toM: Double): List<LatLng> {
-        if (toM <= fromM) return emptyList()
-        val out = ArrayList<LatLng>()
-        out += RouteProjection.pointAt(line, cum, fromM)
-        if (fromM >= cum.last()) return emptyList()
-        // The first vertex past fromM, by binary search: this runs on a whole trip's line.
-        var lo = 0; var hi = cum.lastIndex
-        while (lo < hi) { val mid = (lo + hi) ushr 1; if (cum[mid] <= fromM) lo = mid + 1 else hi = mid }
-        var i = lo
-        while (i < cum.size && cum[i] < toM) { out += line[i]; i++ }
-        out += RouteProjection.pointAt(line, cum, minOf(toM, cum.last()))
-        return out
+    /** Each value averaged with its neighbors, nearer ones weighing more; the ends stay put. */
+    private fun smooth(v: DoubleArray): DoubleArray = DoubleArray(v.size) { i ->
+        val r = minOf(SMOOTH, i, v.size - 1 - i)
+        var sum = 0.0; var w = 0.0
+        for (d in -r..r) { val k = (r + 1 - kotlin.math.abs(d)).toDouble(); sum += v[i + d] * k; w += k }
+        sum / w
     }
 }
