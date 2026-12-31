@@ -41,6 +41,8 @@ object MapLayerOrder {
     const val NAV_TURN_CARD = "vela-nav-turn-card"
     const val NAV_SHIELDS = "vela-nav-shields"
     const val TURN_ARROWS_CASING = "vela-turn-arrows-casing"
+    /** The lane band and the road's lane lines near a lane decision (LaneBandLayer), bottom to top. */
+    val LANE_BAND = listOf("vela-lane-edges", "vela-lane-lines", "vela-lane-band")
     const val ROAD_SHIELD_US = "road_shield_us"
     const val EXIT_SHIELD = "vela-exit-shield"
     const val SATELLITE = "vela-sat"
@@ -154,6 +156,7 @@ object MapLayerOrder {
             setOf("vela-gpx-track-casing", "vela-gpx-track", "vela-transit-prev-walk", "vela-transit-prev-ride", "vela-transit-prev-stops"),
         ),
         Group("route", 76, ROUTE_PIECES.toSet() + setOf("vela-route-traffic", "vela-route-dash", "vela-route-dash-past") + CAR_ROUTE.drop(1)),
+        Group("lane band", 77, LANE_BAND.toSet()),
         Group("turn arrows", 78, CAR_ARROWS.toSet(), listOf("vela-turn-arrows")),
         Group("route shields", 80, setOf(NAV_SHIELDS, CAR_SHIELDS)),
         Group("traffic controls", 82, setOf(CONTROLS)),
@@ -366,6 +369,12 @@ object MapLayerOrder {
     fun callouts(stack: LayerStack): Slot =
         stack.layers.firstOrNull { it.id in CAMERA_BADGES || it.id == CONTROLS_CLAIM || it.id == AMBIENT }?.id
             ?.let { Slot.Below(it) } ?: Slot.Top
+
+    /** The lane band: over the route line, under the turn arrows. */
+    fun laneBand(stack: LayerStack): Slot =
+        stack.firstOf(TURN_ARROWS_CASING)?.let { Slot.Below(it) }
+            ?: stack.layers.lastOrNull { it.id.startsWith("vela-route") && !it.symbol }?.id?.let { Slot.Above(it) }
+            ?: Slot.Top
 
     /** The turn arrows sit on the topmost route line piece, symbols (the route's dots) skipped. */
     fun turnArrows(stack: LayerStack): Slot =

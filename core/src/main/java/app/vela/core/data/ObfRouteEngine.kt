@@ -1,6 +1,7 @@
 package app.vela.core.data
 
 import app.vela.core.model.LatLng
+import app.vela.core.model.bearingTo
 import app.vela.core.model.distanceTo
 import app.vela.core.model.Maneuver
 import app.vela.core.model.ManeuverType
@@ -243,6 +244,59 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
                 obfKmh(seg.road, true)
             }
         }.getOrNull()
+    }
+
+    /** [RouteEngine.laneProfile] from the installed obf files: the road nearest each sample of
+     *  [polyline] that runs the polyline's way (one-way roads only: OsmAnd keeps `lanes` and
+     *  `turn:lanes` but not their per-direction forms), within [LANE_SNAP_M]. */
+    override fun laneProfile(polyline: List<LatLng>): app.vela.core.nav.LaneProfile? {
+        if (polyline.size < 2) return null
+        val all = regions().filter { it.id !in failed }
+        if (all.none { r -> r.covers(polyline.first()) || r.covers(polyline[polyline.size / 2]) || r.covers(polyline.last()) }) return null
+        val samples = app.vela.core.nav.LaneProfiles.samples(polyline)
+        val reads = ArrayList<app.vela.core.nav.LaneProfiles.Read?>(samples.size)
+        for (smp in samples) {
+            val p = smp.at
+            val cands = all.filter { it.covers(p) }.sortedBy { (it.n - it.s) * (it.e - it.w) }
+            val readers = cands.mapNotNull { reader(it) }
+            if (readers.isEmpty()) { reads.add(null); continue }
+            val read = runCatching {
+                // One lookup per hold of the lock, so the speed-limit badge is never held up long.
+                synchronized(routeLock) {
+                    val key = cands.joinToString(",") { it.id }
+                    val ctx = limitCtx?.takeIf { limitCtxKey == key } ?: RoutePlannerFrontEnd().buildRoutingContext(
+                        builder().build(profileFor(TravelMode.DRIVE)!!, RoutingConfiguration.RoutingMemoryLimits(LIMIT_MEMORY_MB, NATIVE_MEMORY_MB), emptyMap()),
+                        null, readers.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.NORMAL,
+                    ).also { limitCtx = it; limitCtxKey = key }
+                    val seg = RoutePlannerFrontEnd().findRouteSegment(p.lat, p.lng, ctx, null) ?: return@synchronized null
+                    (listOf(seg) + seg.others.orEmpty()).asSequence()
+                        .filter { it.distToProj <= LANE_SNAP_M * LANE_SNAP_M }
+                        .sortedBy { it.distToProj }
+                        .mapNotNull { laneRead(it, smp.bearingDeg) }
+                        .firstOrNull()
+                }
+            }.getOrNull()
+            reads.add(read)
+        }
+        return app.vela.core.nav.LaneProfiles.build(samples, reads)
+    }
+
+    /** The lanes of [seg]'s road when it is one-way the route's way ([bearingDeg]), else null. */
+    private fun laneRead(seg: net.osmand.router.BinaryRoutePlanner.RouteSegmentPoint, bearingDeg: Double): app.vela.core.nav.LaneProfiles.Read? {
+        val r = seg.road
+        val i = seg.segmentStart.toInt()
+        val j = if (i + 1 < r.pointsLength) i + 1 else i - 1
+        if (j < 0) return null
+        fun pt(k: Int) = LatLng(net.osmand.util.MapUtils.get31LatitudeY(r.getPoint31YTile(k)), net.osmand.util.MapUtils.get31LongitudeX(r.getPoint31XTile(k)))
+        var roadDeg = if (j > i) pt(i).bearingTo(pt(j)) else pt(j).bearingTo(pt(i))
+        // oneway: 1 along the way's points, -1 against them, 0 both ways.
+        when (r.oneway) {
+            0 -> return null
+            -1 -> roadDeg += 180.0
+        }
+        val d = ((roadDeg - bearingDeg + 540.0) % 360.0) - 180.0
+        if (kotlin.math.abs(d) > LANE_AHEAD_DEG) return null
+        return app.vela.core.nav.LaneProfiles.Read(r.lanes.coerceAtLeast(0), r.getValue("turn:lanes")?.takeIf { it.isNotBlank() })
     }
 
     /** The posted limit of [road] in km/h the way it was driven, or null: untagged, derestricted
@@ -540,6 +594,10 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
             return if (hasLatinLetter && noForeignLetter) v else null
         }
         const val LIMIT_SNAP_M = 25.0 // a fix farther than this from any road is off the network (a lot, a driveway)
+        /** A road farther than this from a route sample is not the road it drives, meters. */
+        const val LANE_SNAP_M = 12.0
+        /** And one heading more than this off the route's way, degrees. */
+        const val LANE_AHEAD_DEG = 40.0
         const val LIMIT_MEMORY_MB = 32 // the lookup context only ever holds the tiles around the puck
         private const val TAG = "VelaObf"
         private const val JCL_LOG_PROP = "org.apache.commons.logging.Log"

@@ -3564,6 +3564,19 @@ fun VelaMapView(
     // center lines, bike lanes, crosswalks, stop lines, turn arrows and medians from OpenStreetMap,
     // drawn at real scale from z16.5 (PaintedRoads, PaintedRoadsLayer). 1 = the California bake,
     // streamed; 2 = built on the phone for a ~650 m box (Overpass, or `debug.vela.paintUrl`).
+    // LANE BAND (SPEC 10.2, Lanes ahead): the road's lane lines and a band over the lanes to use near
+    // a lane decision, from LaneGuide, which the turn card's lane advice fills.
+    LaunchedEffect(styleRef, darkTheme) {
+        val style = styleRef ?: return@LaunchedEffect
+        try {
+            app.vela.ui.nav.LaneGuide.band.collect { p ->
+                if (style.isFullyLoaded) runCatching { LaneBandLayer.apply(style, p, darkTheme) }
+                    .onFailure { android.util.Log.w("VelaLanes", "band: not drawn", it) }
+            }
+        } finally {
+            if (style.isFullyLoaded) runCatching { LaneBandLayer.clear(style) }
+        }
+    }
     LaunchedEffect(styleRef, darkTheme) {
         val style = styleRef ?: return@LaunchedEffect
         var box: DoubleArray? = null
@@ -4026,6 +4039,9 @@ fun VelaMapView(
                     val tiltWanted = when {
                         navNorthUpHolder.value -> 0.0
                         !navUserTilt[0].isNaN() -> navUserTilt[0]
+                        // Near a lane decision the lane band is drawn: tilt further, so the lanes ahead
+                        // spread out (SPEC 10.2, Lanes ahead). MapLibre's ceiling is 60.
+                        app.vela.ui.nav.LaneGuide.band.value.isNotEmpty() -> app.vela.ui.nav.LaneGuide.bandTiltDeg
                         else -> 55.0
                     }
                     val speedZoom = NavFraming.zoom(18.5 - (navZoomSpeed[0] / 30f) * (18.5 - 15.8), navPuck.framer.zoomOffset) // even closer default (user 2026-07-15, was 18.0-15.5); speed still zooms out

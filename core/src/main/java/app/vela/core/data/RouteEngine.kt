@@ -49,4 +49,10 @@ interface RouteEngine {
      *  on-device engine can answer (from the OSM `maxspeed` in the graph); online engines have no offline
      *  limit data, so the default is null. Call off the main thread. Convert to mph at the UI boundary. */
     fun currentRoadLimit(lat: Double, lng: Double): Double? = null
+
+    /** The lanes along [polyline] from the installed data (OSM `lanes` and `turn:lanes` on one-way
+     *  roads), by meters along it, or null when no installed file covers it. Only the on-device
+     *  engine can answer. Slow (a road lookup every [app.vela.core.nav.LaneProfiles.STEP_M]): call
+     *  off the main thread. */
+    fun laneProfile(polyline: List<LatLng>): app.vela.core.nav.LaneProfile? = null
 }

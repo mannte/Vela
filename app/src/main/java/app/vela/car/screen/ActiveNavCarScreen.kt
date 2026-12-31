@@ -188,6 +188,10 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
         // Lanes and the "then" step from the phone's speed-scaled distance (about 1 km at highway
         // speed), so the two cards in one car change together.
         val laneShow = app.vela.core.nav.TurnCard.laneShowM(deps.mapRenderer(carContext).shownSpeedMps())
+        // The lanes of the road under the car (LaneAhead, SPEC 10.2, Lanes ahead), as on the phone's card.
+        val carLanes = s.route?.takeIf { !stopCard && !toTrack && off == null && !s.paused }
+            ?.let { app.vela.car.CarLaneCard.of(it, s.nav.stepIndex, toNextM, deps.mapRenderer(carContext).shownSpeedMps(), s.nav.traveledM) }
+            ?: app.vela.car.CarLaneCard.NONE
         // Keyed by identity: a route's equals would compare every point once a second. The stop's
         // card is made anew each time, so it is keyed by the step that waits for it.
         val cardKey: Any = if (stopCard) "stop ${s.nav.stepIndex}" else System.identityHashCode(shown?.first)
@@ -199,7 +203,7 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
         val info: androidx.car.app.navigation.model.NavigationTemplate.NavigationInfo =
             if (s.paused) androidx.car.app.navigation.model.MessageInfo.Builder(carContext.appString(app.vela.R.string.car_paused)).build()
             else if (off != null) offLineInfo(off, s.nav.backToRoute)
-            else ManeuverMapper.routingInfo(next, then, toNextM, imperial, variants, narrow, thenGap, laneShow)
+            else ManeuverMapper.routingInfo(next, then, toNextM, imperial, variants, narrow, thenGap, laneShow, carLanes)
         // What the car's card shows, for the recorded drive (TripLog `C`), when it changes.
         if (next != null && !toTrack) app.vela.diag.CardLog.car(s.route, s.nav.stepIndex, next, then, toNextM, narrow, app.vela.ui.CarLanes.on.value, s.paused, thenGap, laneShow)
         // The grade of the trip ahead, as the phone's bar takes it (TripTraffic).
@@ -244,7 +248,7 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
                         // Off the route the trip is loading: a loading trip carries no step.
                         if (next == null) setLoading(true)
                         else addStep(
-                            ManeuverMapper.carStep(next, lanes = toNextM <= laneShow, variants = variants),
+                            ManeuverMapper.carStep(next, lanes = carLanes.shown(toNextM, laneShow), variants = variants, laneAdvice = carLanes.advice),
                             ManeuverMapper.stepEstimate(toNextM, secsToStep, System.currentTimeMillis(), imperial),
                         )
                     }

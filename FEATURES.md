@@ -208,6 +208,11 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   screen the street word that closes a name is abbreviated as a sign does it ("Court St",
   "W Covell Blvd", "Supreme Court Dr"); the voice says it in full, and says highway numbers as
   drivers do ("I two eighty", "US one oh one").
+- Lane guidance for the road you are on now: near a lane decision the turn card shows the lanes
+  under the car, the ones to be in filled blue, the ones fine for a while dashed, and a turn arrow
+  only once a lane really turns, so no one leaves an exit early. Close junctions show as steps,
+  and the map paints the lanes and a blue band over the ones to use. Lane counts come from a
+  downloaded region where there is one.
 - Short turn text where there is little room: Android Auto's turn card and next-step strip and the
   phone's "Then" tab say "Exit 72B toward CA 113 N". English for now.
 - "Written directions on the turn card" (on by default): off, the turn card keeps its arrow,

@@ -160,6 +160,8 @@ fun ManeuverBanner(
     // Approach gate for lane arrows AND the compound "then" row — speed-scaled by the caller
     // (max(800 m, v×30 s)): a 75 mph exit needs the lanes ~1 km out, a city turn at 800 m.
     laneShowM: Double = LANE_SHOW_M,
+    // The lanes of the road under the car (LaneAhead, SPEC 10.2, Lanes ahead): drawn in place of [lanes] when set.
+    laneAdvice: app.vela.core.nav.LaneAhead.Advice? = null,
     previewing: Boolean = false,
     // Off-route latch: the banner headline becomes "Rerouting..." (Google-style) instead of a stale
     // old-route instruction. Step preview still shows the previewed step normally.
@@ -339,7 +341,8 @@ fun ManeuverBanner(
         // Only show lane guidance when you're actually APPROACHING the maneuver (Google-style):
         // otherwise the arrows sit there for miles telling you to pick a lane for an exit way
         // ahead. In step preview (swiping ahead) always, since you're inspecting a step.
-        val laneOn = app.vela.core.nav.TurnCard.lanesShown(distanceMeters, laneShowM, previewing, offLine, lanes, laneHint)
+        val laneNow = laneAdvice != null && !previewing && !offLine
+        val laneOn = laneNow || app.vela.core.nav.TurnCard.lanesShown(distanceMeters, laneShowM, previewing, offLine, lanes, laneHint)
         // At a glance the arrow is as large as Google's and sits nearer the card's edge, so the
         // text starts where Google's does.
         val padStart = when {
@@ -534,13 +537,14 @@ fun ManeuverBanner(
             Box(
                 // The per-lane diagram brings its own margins, Google's: the strip is 56 dp.
                 Modifier.fillMaxWidth().background(if (previewing && !material) NavPreviewStrip else Color.Black.copy(alpha = 0.22f))
-                    .padding(vertical = if (lanes.isNotEmpty()) 0.dp else 4.dp),
+                    .padding(vertical = if (lanes.isNotEmpty() || laneNow) 0.dp else 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 // With the wallpaper's colors the unlit arrows sit halfway between the ink and the strip,
                 // so they stay faint but visible on a pale card as on a dark one.
                 val laneDim = if (material) androidx.compose.ui.graphics.lerp(content, Color.Black.copy(alpha = 0.22f).compositeOver(container), 0.55f) else null
-                if (lanes.isNotEmpty()) LaneDiagram(lanes, type, on = content, plain = true, compact = compact, dimInk = laneDim)
+                if (laneNow) LaneNowStrip(laneAdvice!!, on = content, compact = compact)
+                else if (lanes.isNotEmpty()) LaneDiagram(lanes, type, on = content, plain = true, compact = compact, dimInk = laneDim)
                 else laneHint?.let { LaneGuide(it, type, on = content) }
             }
         }

@@ -130,7 +130,11 @@ object ManeuverMapper {
      *  for a host that picks the longest that fits (car API 2). [lanes] false leaves the lane
      *  diagram off: the phone shows it only within its speed-scaled gate
      *  ([app.vela.core.nav.TurnCard.laneShowM]). */
-    fun carStep(m: VelaManeuver, lanes: Boolean = true, variants: Boolean = true, narrow: Boolean = false): Step {
+    fun carStep(
+        m: VelaManeuver, lanes: Boolean = true, variants: Boolean = true, narrow: Boolean = false,
+        // The lanes of the road under the car (LaneAhead, SPEC 10.2, Lanes ahead), drawn in place of [m]'s own.
+        laneAdvice: app.vela.core.nav.LaneAhead.Advice? = null,
+    ): Step {
         val short = app.vela.core.util.RoadNameShort
         val texts = cueTexts(m).forMap(narrow)
         val cue = CarText.Builder(texts.first())
@@ -143,7 +147,7 @@ object ManeuverMapper {
             // unless the driver turned it off (CarLanes, issue #866).
             .apply {
                 if (lanes && app.vela.ui.CarLanes.on.value) runCatching {
-                    LaneImage.build(m.lanes, m.type)?.let { (lanes, image) ->
+                    (if (laneAdvice != null) LaneImage.buildNow(laneAdvice) else LaneImage.build(m.lanes, m.type))?.let { (lanes, image) ->
                         lanes.forEach { addLane(it) }
                         setLanesImage(image)
                     }
@@ -195,10 +199,11 @@ object ManeuverMapper {
     fun routingInfo(
         next: VelaManeuver?, then: VelaManeuver?, distanceToNext: Double, imperial: Boolean, variants: Boolean = true,
         narrow: Boolean = false, thenGapM: Double = next?.distanceMeters ?: 0.0, laneShow: Double = app.vela.ui.nav.LANE_SHOW_M,
+        lanes: CarLaneCard = CarLaneCard.NONE,
     ): RoutingInfo {
         val b = RoutingInfo.Builder()
         if (next == null) return b.setLoading(true).build()
-        b.setCurrentStep(carStep(next, lanes = distanceToNext <= laneShow, variants = variants, narrow = narrow), carDistance(distanceToNext, imperial))
+        b.setCurrentStep(carStep(next, lanes = lanes.shown(distanceToNext, laneShow), variants = variants, narrow = narrow, laneAdvice = lanes.advice), carDistance(distanceToNext, imperial))
         if (then != null && thenShown(thenGapM, distanceToNext, laneShow)) runCatching { b.setNextStep(carStep(then, variants = variants, narrow = narrow)) }
         return b.build()
     }
@@ -281,4 +286,25 @@ object ManeuverMapper {
         app.vela.core.model.TrafficGrade.LIGHT -> CarColor.GREEN
     }
 
+}
+
+/** The car card's lanes (SPEC 10.2, Lanes ahead): [advice] for the road under the car, and [held]
+ *  when the next step has a lane decision the advice owns, so its own lanes never show early. */
+class CarLaneCard(val advice: app.vela.core.nav.LaneAhead.Advice?, val held: Boolean) {
+    fun shown(distanceToNext: Double, laneShow: Double): Boolean = advice != null || (!held && distanceToNext <= laneShow)
+
+    companion object {
+        val NONE = CarLaneCard(null, false)
+
+        /** The lanes for the car's card while the drive is [nextIdx] steps in, [toNextM] before it. */
+        fun of(route: app.vela.core.model.Route, nextIdx: Int, toNextM: Double, speedMps: Double?, traveledM: Double): CarLaneCard {
+            val dials = app.vela.core.nav.LaneAhead.Dials.current()
+            if (!dials.on) return NONE
+            val steps = route.maneuvers
+            val held = steps.getOrNull(nextIdx)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) == true
+            if (!held) return NONE
+            val profile = app.vela.ui.nav.LaneGuide.profileFor(route)
+            return CarLaneCard(app.vela.core.nav.LaneAhead.advise(steps, nextIdx, toNextM, speedMps, profile, traveledM, dials), true)
+        }
+    }
 }

@@ -11256,6 +11256,47 @@ or last chip scrolls the row all the way to that end.
   drawn. A row wider than the room it has draws smaller (`laneUnitToFit`): on a 369 dp card eleven
   lanes keep the card's size, and more shrink to fill it. A window of the lanes would cut the
   road's edge off the picture, and with it the count from the edge the voice uses.
+
+#### Lanes ahead
+
+The lanes a junction gives (`Maneuver.lanes`) are the lanes just before it. Shown early, an exit
+lane that begins near the exit reads as a turn, and a driver leaves too soon. So while the next
+step has a lane decision (two or more lanes, some usable and some not, `LaneAhead.decides`), the
+card shows the lanes of the road under the car instead (`LaneAhead.advise`, `LaneNowStrip`), and
+the step's own lanes and Google's lane words stay off the card until then. Dial `lanesNow` (on)
+turns all of it off and brings back the junction's lanes.
+
+- When: `lanesNowCityM` (300 m) before a city junction; before a freeway one (a ramp, fork, keep
+  or merge, or the car at 19.4 m/s or more) `lanesNowFreewayM` (2,000 m) or `lanesNowFreewayS`
+  (60 s) of travel, whichever is further.
+- The row is the road under the car: its lane count, and its `turn:lanes` arrows where the map
+  has them, else every lane straight. A lane only has a turn arrow once it really turns.
+- Each lane has a state. USE (filled blue, white arrows): it lines up with a usable lane of the
+  junction. The rows line up on the side away from the turn, since lanes are added and dropped
+  at the side a junction leaves by. When no lane lines up (the exit lane has not begun), the lane
+  at the turn's side is USE, the one the exit lane opens from. OK (dashed outline): one lane
+  change from a USE lane, while more than `lanesOkMinFreewayM` (800 m) or `lanesOkMinCityM`
+  (100 m) remain; the card says how long ("Dashed lanes: change within 1.0 km"). AWAY (gray):
+  the rest.
+- The road's lanes come from the installed region files (`RouteEngine.laneProfile`,
+  `LaneProfiles`): a road lookup every 30 m along the route's line, the nearest one-way road
+  within 12 m heading within 40 degrees of the line, its OSM `lanes` and `turn:lanes`. OsmAnd
+  keeps no per-direction lane tags, so two-way roads have none. Read once per route off the main
+  thread (`LaneGuide`). Without a covering file the junction's own lanes stand in, with a single
+  exit-only lane at the turn's side (usable, every arrow toward the turn) left out until
+  `lanesExitOnlyM` (400 m) before the junction. Two or more exit lanes are kept.
+- A junction whose lanes differ from the row shows as a small preview row under it ("At the
+  junction"). Two or more decisions within `lanesChainM` (1,000 m) of each other show as steps:
+  the road now, framed, then each junction's lanes with its distance.
+- The phone never says which lane the car is in: it has no camera, and GPS is not that precise.
+- The map draws the band (`LaneBand`, `LaneBandLayer`): from 40 m behind the car to 150 m past
+  the junction, the road's edges and dashed lane lines over the route, and a blue band (70%) over
+  the USE lanes, offset across the line at 3.5 m a lane, from z14.5, faded in to z15.7. The line
+  is taken as the carriageway's middle. Past the junction the band is the usable lanes' width on
+  the line. It is worked out again every 200 m of travel and at each step, never per fix. While
+  it shows the drive camera tilts to `lanesBandTilt` (60 degrees) instead of 55.
+- Android Auto: the card's lane image is the same row (`LaneImage.buildNow`, `CarLaneCard`), a
+  lane's directions recommended when it is USE. The car map draws no band.
 - `roadSigns` keeps the ref's label for one route unless the text's has a direction the ref's
   lacks, so the text's "I 80 E" wins over the ref's "I 80" and the shield shows its direction. A sign toward both directions of one route
   ("toward I 5 N, I 5 S") gets one shield with no direction, and the card's line drops both.
@@ -11964,7 +12005,8 @@ car does not gray Vela out while in gear.
   route is (`BackToRoute`, "The route is 300 ft to your left"). The trip sent to the cluster is
   then loading, with no step: the missed turn shows nowhere. The card leads with the next turn however far off it is, as the phone's does,
   or with the stop while the next step waits for it (4.6, Guidance, the stop first), and
-  draws its lanes only within the phone's speed-scaled gate (`TurnCard.laneShowM`: `LANE_SHOW_M`,
+  draws the lanes of the road under the car near a lane decision, as the phone's does (10.2, Lanes
+  ahead), and other lanes only within the phone's speed-scaled gate (`TurnCard.laneShowM`: `LANE_SHOW_M`,
   800 m, or 30 s of travel at the speed the car map shows, `CarMapRenderer.shownSpeedMps`, about
   1 km at 75 mph), so the two cards in one car change together. The road you are on is a pill the car map
   draws centered on the bottom of the corner area (the visible part of the stable area, below), under the
@@ -13028,7 +13070,16 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `keepUpdatingNotice` | unset | 1 on, 0 off; unset or below 0 follows the date | remote+adb | `KeepUpdating.kt` | the one-time "Keep Vela updating" notice on a phone with Google's verifier; unset, it shows from `keepUpdatingNoticeFrom` on (15, Keep Vela updating) |
 | `keepUpdatingNoticeFrom` | 20822 (2027-01-04) | 20454 to 22279 (2026-01-01 to 2030-12-31) | remote+adb | `KeepUpdating.kt` | the first day, in days since 1970-01-01 on the phone's calendar, that the "Keep Vela updating" notice shows while `keepUpdatingNotice` is unset (15, Keep Vela updating) |
 | `keepUpdatingShow` | unset | 1 or 2, else none | adb-only | `KeepUpdating.kt` | shows the "Keep Vela updating" notice (1) or the "The update didn't install" message (2) at this launch on any phone, past every other test, and Settings > About's row as on a phone that checks (15, Keep Vela updating) |
+| `lanesBandTilt` | 60 (`LaneGuide.BAND_TILT_DEG`) | 0 to 60 | remote+adb | `LaneGuide.kt` | the drive camera's tilt in degrees while the lane band shows (10.2, Lanes ahead) |
+| `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this show as steps (10.2, Lanes ahead) |
+| `lanesExitOnlyM` | 400 (`LaneAhead.EXIT_ONLY_M`) | 100 to 2000 | remote+adb | `LaneAhead.kt` | with no road lanes from a region file, a single exit-only lane shows from this far before its junction (10.2, Lanes ahead) |
 | `lanesHeal` | 1 | switch | remote+adb | `RouteHeal.kt` | a reroute's route whose matched stretches went without lane detail is re-checked on the fast cadence and the same course with lanes replaces it (4.6, Rechecks and faster routes); 0 keeps it |
+| `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the turn card, the car's lane image and the map's lane band show the lanes of the road under the car (10.2, Lanes ahead); 0 shows the junction's lanes as before |
+| `lanesNowCityM` | 300 (`LaneAhead.CITY_M`) | 50 to 1500 | remote+adb | `LaneAhead.kt` | how far before a city junction its lanes show |
+| `lanesNowFreewayM` | 2000 (`LaneAhead.FREEWAY_M`) | 300 to 5000 | remote+adb | `LaneAhead.kt` | how far before a freeway junction its lanes show, at the least |
+| `lanesNowFreewayS` | 60 (`LaneAhead.FREEWAY_S`) | 10 to 180 | remote+adb | `LaneAhead.kt` | and in seconds of travel, when that is further |
+| `lanesOkMinCityM` | 100 (`LaneAhead.OK_MIN_CITY_M`) | 20 to 500 | remote+adb | `LaneAhead.kt` | a lane one change off is fine for now until this far before a city junction |
+| `lanesOkMinFreewayM` | 800 (`LaneAhead.OK_MIN_FREEWAY_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | and before a freeway junction |
 | `layerDump` | unset | text | adb-only | `MapLayerDump.kt` | each new value logs the map's layer stack once under `VelaLayers` (`scripts/map-layer-order.sh`); set before the map is created, so restart the app |
 | `letterRouteJoin` | 1 | switch | remote+adb | `NavStrings.kt` | English says a route number written as one letter, a space and the number ("E 4", "A 100") as the letter and the number (9.1); 0 says a compass letter as its word and lets an "A" read as the article |
 | `lightInBubble` | 1 | switch | remote+adb | `TurnCallout.kt` | the turn's light or stop sign in its blue street callout (4.9, Street callouts); 0 leaves the callout plain, stepping off the corner's sign, and the sign on the map. Read when the turn changes |

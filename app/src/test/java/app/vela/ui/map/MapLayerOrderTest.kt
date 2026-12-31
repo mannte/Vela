@@ -199,6 +199,9 @@ class MapLayerOrderTest {
                 place(L(id, if (part.endsWith("head") || part == "-head-casing") "symbol" else "line"), slot)
                 slot = MapLayerOrder.Slot.Above(id)
             }
+            // LaneBandLayer: edges, lines, band, each above the last.
+            var band = MapLayerOrder.laneBand(stack)
+            for (id in MapLayerOrder.LANE_BAND) { place(L(id, "line"), band); band = MapLayerOrder.Slot.Above(id) }
             place(L(MapLayerOrder.NAV_SHIELDS, "symbol"), MapLayerOrder.routeShields(stack))
             // DriveWaterLabels: the boxes the water names keep off, none with imagery on.
             if (!sat) MapLayerOrder.waterClaim(stack)?.let { place(L(MapLayerOrder.WATER_CLAIM, "symbol"), it) }

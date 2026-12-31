@@ -5915,6 +5915,10 @@ class MapViewModel @Inject constructor(
     /** Leave step-preview (the banner swipe / steps list) and return to live nav. */
     fun clearPreview() = _state.update { it.copy(previewStepIndex = null) }
 
+    /** Read the drive route's lane profile from the installed regions (LaneGuide), once per route. */
+    fun ensureLaneProfile(route: app.vela.core.model.Route?) =
+        app.vela.ui.nav.LaneGuide.ensure(route?.takeIf { _state.value.travelMode == TravelMode.DRIVE }, viewModelScope, routeEngine)
+
     /** Tapped a POI on the map: show it immediately, then enrich with full
      *  details (hours, rating, …) from a search for that name nearby. */
     /** OpenMapTiles `place` classes: a tapped label of these is a settlement, whose search hit

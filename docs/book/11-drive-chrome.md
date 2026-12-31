@@ -40,8 +40,9 @@ drive), [SPEC 6.4](../../SPEC.md#64-the-building-overlay-gate) (the building che
 
 `ManeuverBanner` (`ui/nav/NavOverlays.kt`) shows the maneuver's glyph, its distance and the
 instruction, and pulls up to three shields out of the step: the exit tab, the maneuver's route
-number and route numbers in the text. Lane arrows appear within `max(800 m, speed x 30 s)` of
-the turn, so a highway exit shows its lanes about a kilometer out. The "Then" tab needs the same
+number and route numbers in the text. Near a lane decision the lanes shown are those of the road
+under the car (Lanes for the road you are on, below). Other lane arrows appear within
+`max(800 m, speed x 30 s)` of the turn. The "Then" tab needs the same
 distance, and also a next step within 500 m of this one, as Google's compound turns do. Neither
 shows off the route, and a swiped-ahead step has no "Then". Off route the headline reads
 "Rerouting". In landscape the banner and the bar are a column on the left, or on the right in a
@@ -105,6 +106,35 @@ With large text the card stays within a third of the screen in portrait. Past th
 down, never below the default size, and tries one step back up at the next maneuver. The distance
 stays on one line and shrinks to fit, the instruction stops at three lines, and the route shields
 grow with the text so a three-digit number fits its badge.
+
+### Lanes for the road you are on
+
+A junction's lanes are the lanes just before it. Drawn a kilometer early, the arrow of an exit lane
+that only begins near the exit looks like "turn here", and drivers leave too soon. So while the
+next turn has a lane choice, the card shows the road the car is on now (`LaneAhead`,
+`LaneNowStrip`): its lanes, and its own markings where the map has them, every lane straight where
+it does not. A lane only gets a turn arrow once it turns.
+
+Each lane is one of three. Filled blue: be in it, because it leads into the lanes the junction
+wants, or, before the exit lane has begun, it is the lane the exit lane opens from. Dashed: one
+lane over, and fine until 800 m before a freeway junction (100 m in town), which the card counts
+down. Gray: the rest. The card shows this from 300 m before a city junction, and before a freeway
+one from 2 km or 60 seconds of travel, whichever is further.
+
+Where the lanes change come from the downloaded region of the area: a lookup every 30 m along the
+route reads the `lanes` and `turn:lanes` of the one-way road under it, once per route. Without a
+region the junction's own lanes stand in, and a single exit-only lane is left out until 400 m
+before the exit, where such a lane usually begins. Under the row a small one previews the
+junction's lanes; two junctions close together (an exit, then a keep on the ramp) show as steps,
+the road now framed, then each junction and how far it is.
+
+The map paints the same thing at real scale: the road's edges and lane lines over the route, and a
+blue band over the lanes to be in, 3.5 m a lane across the route's line, which is taken as the
+middle of the carriageway. The camera tilts to 60 degrees while it shows. The car's card gets the
+same row as its lane image.
+
+Vela never says which lane the car is in. A phone has no camera on the road, and GPS is not that
+precise. Every threshold here is a dial, and `lanesNow` turns it all off (SPEC 10.2, Lanes ahead).
 
 ### The bottom bar and the step list
 
