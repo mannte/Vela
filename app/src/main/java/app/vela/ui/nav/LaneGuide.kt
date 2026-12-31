@@ -15,14 +15,12 @@ import androidx.compose.runtime.getValue
 /**
  * The lane profile of the drive's route (SPEC 10.2, Lanes ahead): read once per route from the
  * installed region files, off the main thread, and held for the turn card, the map's lane band
- * and the car. Null while it is read, and for good when no installed file covers the route; the
- * lane advice then estimates from the junctions' own lanes.
+ * and the car. Null while it is read, and for good when no installed file covers the route; there
+ * is no lane advice then.
  */
 object LaneGuide {
-    private val _profile = MutableStateFlow<Pair<Route, LaneProfile?>?>(null)
-    val profile: StateFlow<Pair<Route, LaneProfile?>?> = _profile
-    private var job: Job? = null
-    private var asked: Route? = null
+    private val reads = LaneProfileReads()
+    val profile: StateFlow<Pair<Route, LaneProfile?>?> = reads.profile
 
     /** The lane band for the map ([app.vela.core.nav.LaneBand]), null when there is none. */
     private val _band = MutableStateFlow<app.vela.core.nav.LaneBand.Drawing?>(null)
@@ -46,24 +44,55 @@ object LaneGuide {
     const val BAND_TILT_DEG = 60.0
 
     /** The profile for [route], when it has been read for that very route. */
-    fun profileFor(route: Route?): LaneProfile? = _profile.value?.takeIf { route != null && it.first === route }?.second
+    fun profileFor(route: Route?): LaneProfile? = profile.value?.takeIf { route != null && it.first === route }?.second
 
-    /** Read [route]'s profile with [engine] unless it is the route already read or being read.
+    /** Read [route]'s profile with [engine] unless its road is already read or being read.
      *  Null drops it. Called on the main thread. */
     fun ensure(route: Route?, scope: CoroutineScope, engine: RouteEngine) {
-        if (route === asked) return
+        val wanted = route?.takeIf { app.vela.core.nav.LaneAhead.Dials.current().on }
+        reads.ensure(wanted, scope) { line ->
+            val t0 = System.currentTimeMillis()
+            val p = runCatching { engine.laneProfile(line) }.getOrNull()
+            android.util.Log.i("VelaLanes", "profile: ${p?.stretches?.size ?: 0} stretches in ${System.currentTimeMillis() - t0} ms")
+            p
+        }
+    }
+}
+
+/**
+ * The reads behind [LaneGuide]. A drive replaces its route object often (traffic, names, signs) and
+ * a read takes seconds, so a route on the line already read, or being read, takes that read's
+ * profile, and a read that was replaced never writes over the one that replaced it.
+ */
+internal class LaneProfileReads {
+    private val _profile = MutableStateFlow<Pair<Route, LaneProfile?>?>(null)
+    val profile: StateFlow<Pair<Route, LaneProfile?>?> = _profile
+    private var asked: Route? = null
+    private var job: Job? = null
+    private var turn = 0
+
+    @Synchronized
+    fun ensure(route: Route?, scope: CoroutineScope, read: (List<app.vela.core.model.LatLng>) -> LaneProfile?) {
+        val before = asked
+        if (route === before) return
         asked = route
+        if (route != null && before != null && route.polyline == before.polyline) {
+            // Read already: hand it on. Still being read: [finish] pairs it with the route asked last.
+            _profile.value?.takeIf { it.first === before }?.let { _profile.value = route to it.second }
+            return
+        }
         job?.cancel()
-        if (route == null || !app.vela.core.nav.LaneAhead.Dials.current().on) {
+        val mine = ++turn
+        if (route == null) {
             _profile.value = null
             return
         }
-        job = scope.launch(Dispatchers.IO) {
-            val t0 = System.currentTimeMillis()
-            val p = runCatching { engine.laneProfile(route.polyline) }.getOrNull()
-            android.util.Log.i("VelaLanes", "profile: ${p?.stretches?.size ?: 0} stretches in ${System.currentTimeMillis() - t0} ms")
-            _profile.value = route to p
-        }
+        job = scope.launch(Dispatchers.IO) { finish(mine, read(route.polyline)) }
+    }
+
+    @Synchronized
+    private fun finish(mine: Int, p: LaneProfile?) {
+        if (mine == turn) asked?.let { _profile.value = it to p }
     }
 }
 

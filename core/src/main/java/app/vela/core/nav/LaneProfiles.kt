@@ -17,8 +17,31 @@ object LaneProfiles {
     /** A sample [m] meters along the line at [at], heading [bearingDeg]. */
     data class Sample(val m: Double, val at: LatLng, val bearingDeg: Double)
 
-    /** The road at a sample: its `lanes` count (0 when untagged) and raw `turn:lanes` value. */
-    data class Read(val count: Int, val turnLanes: String?)
+    /** The road at a sample: its `lanes` count (0 when untagged), raw `turn:lanes` value, and
+     *  whether traffic drives on the left there. */
+    data class Read(val count: Int, val turnLanes: String?, val leftSide: Boolean = false)
+
+    /** A lookup that found no road, for this many samples in a row or fewer, between two of the
+     *  same lanes is a miss (a bridge, a kink in the line), and the stretch goes on over it. A
+     *  road found without a lane count always ends the stretch. */
+    private const val MISSES = 2
+
+    /** Routing regions where traffic drives on the left, by catalog id; a part's id starts with
+     *  its parent's and a hyphen. */
+    private val LEFT_SIDE = setOf(
+        "great-britain", "ireland-and-northern-ireland", "isle-of-man", "guernsey-jersey", "malta", "cyprus",
+        "australia", "new-zealand", "cook-islands", "fiji", "kiribati", "nauru", "niue", "papua-new-guinea",
+        "pitcairn-islands", "samoa", "solomon-islands", "tokelau", "tonga", "tuvalu",
+        "japan", "india", "indonesia", "thailand", "malaysia-singapore-brunei", "bangladesh", "bhutan",
+        "east-timor", "maldives", "nepal", "pakistan", "sri-lanka", "china-hong-kong", "china-macau",
+        "guyana", "suriname", "bahamas", "jamaica", "us-virgin-islands",
+        "south-africa", "south-africa-and-lesotho", "kenya", "tanzania", "botswana", "lesotho", "malawi",
+        "mauritius", "mozambique", "namibia", "saint-helena-ascension-and-tristan-da-cunha", "seychelles",
+        "swaziland", "uganda", "zambia", "zimbabwe",
+    )
+
+    /** Whether traffic drives on the left in the routing region [id]. */
+    fun leftSide(id: String): Boolean = LEFT_SIDE.any { id == it || id.startsWith("$it-") }
 
     fun samples(line: List<LatLng>, step: Double = STEP_M): List<Sample> {
         val out = ArrayList<Sample>()
@@ -60,8 +83,10 @@ object LaneProfiles {
     fun build(samples: List<Sample>, reads: List<Read?>, step: Double = STEP_M): LaneProfile? {
         val out = ArrayList<LaneProfile.Stretch>()
         var cur: LaneProfile.Stretch? = null
+        var missed = 0
         for ((i, s) in samples.withIndex()) {
             val r = reads.getOrNull(i)
+            if (r == null && cur != null && missed < MISSES) { missed++; continue }
             val t = r?.turnLanes?.let(::turns)
             val count = when {
                 t != null && (r.count <= 0 || r.count == t.size) -> t.size
@@ -71,13 +96,14 @@ object LaneProfiles {
             val from = s.m - step / 2
             val to = s.m + step / 2
             if (count < 1) {
-                cur?.let(out::add); cur = null
+                cur?.let(out::add); cur = null; missed = 0
                 continue
             }
             val turnsKept = t?.takeIf { it.size == count }
             val c = cur
-            cur = if (c != null && c.count == count && c.turns == turnsKept && from <= c.toM + 1e-6) c.copy(toM = to)
-            else { c?.let(out::add); LaneProfile.Stretch(maxOf(from, 0.0), to, count, turnsKept) }
+            cur = if (c != null && c.count == count && c.turns == turnsKept && from <= c.toM + missed * step + 1e-6) c.copy(toM = to)
+            else { c?.let(out::add); LaneProfile.Stretch(maxOf(from, 0.0), to, count, turnsKept, r?.leftSide == true) }
+            missed = 0
         }
         cur?.let(out::add)
         return if (out.isEmpty()) null else LaneProfile(out)

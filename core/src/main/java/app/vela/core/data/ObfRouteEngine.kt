@@ -260,6 +260,7 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
             val cands = all.filter { it.covers(p) }.sortedBy { (it.n - it.s) * (it.e - it.w) }
             val readers = cands.mapNotNull { reader(it) }
             if (readers.isEmpty()) { reads.add(null); continue }
+            val leftSide = app.vela.core.nav.LaneProfiles.leftSide(cands.first().id)
             val read = runCatching {
                 // One lookup per hold of the lock, so the speed-limit badge is never held up long.
                 synchronized(routeLock) {
@@ -272,7 +273,7 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
                     (listOf(seg) + seg.others.orEmpty()).asSequence()
                         .filter { it.distToProj <= LANE_SNAP_M * LANE_SNAP_M }
                         .sortedBy { it.distToProj }
-                        .mapNotNull { laneRead(it, smp.bearingDeg) }
+                        .mapNotNull { laneRead(it, smp.bearingDeg, leftSide) }
                         .firstOrNull()
                 }
             }.getOrNull()
@@ -282,7 +283,7 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
     }
 
     /** The lanes of [seg]'s road when it is one-way the route's way ([bearingDeg]), else null. */
-    private fun laneRead(seg: net.osmand.router.BinaryRoutePlanner.RouteSegmentPoint, bearingDeg: Double): app.vela.core.nav.LaneProfiles.Read? {
+    private fun laneRead(seg: net.osmand.router.BinaryRoutePlanner.RouteSegmentPoint, bearingDeg: Double, leftSide: Boolean): app.vela.core.nav.LaneProfiles.Read? {
         val r = seg.road
         val i = seg.segmentStart.toInt()
         val j = if (i + 1 < r.pointsLength) i + 1 else i - 1
@@ -296,7 +297,7 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         }
         val d = ((roadDeg - bearingDeg + 540.0) % 360.0) - 180.0
         if (kotlin.math.abs(d) > LANE_AHEAD_DEG) return null
-        return app.vela.core.nav.LaneProfiles.Read(r.lanes.coerceAtLeast(0), r.getValue("turn:lanes")?.takeIf { it.isNotBlank() })
+        return app.vela.core.nav.LaneProfiles.Read(r.lanes.coerceAtLeast(0), r.getValue("turn:lanes")?.takeIf { it.isNotBlank() }, leftSide)
     }
 
     /** The posted limit of [road] in km/h the way it was driven, or null: untagged, derestricted

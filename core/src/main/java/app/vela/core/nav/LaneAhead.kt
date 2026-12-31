@@ -13,10 +13,9 @@ import app.vela.core.model.Maneuver
  * that, and [State.AWAY] otherwise. The phone cannot see which lane the car is in, so nothing here
  * says "move left": it says which lanes are right.
  *
- * The road's lanes come from a [LaneProfile] (the offline region's `lanes` and `turn:lanes`) when
- * there is one. Without it the junction's own lanes stand in, with a single exit-only lane at its
- * side left out until [Dials.exitOnlyM] before it, and the advice is marked [Advice.estimated]. Two
- * or more exit lanes are kept: they usually run a long way, and hiding them would be the worse guess.
+ * The road's lanes come from a [LaneProfile] (the offline region's `lanes` and `turn:lanes`). Where
+ * the map gives no lane count there is no advice: a guessed row would send a driver to a lane that
+ * is not there.
  *
  * Two lane decisions closer than [Dials.chainM] (an exit, then a keep on the ramp) give a step for
  * each, so the driver is already on the side the second one wants.
@@ -36,15 +35,15 @@ object LaneAhead {
      * [now]: the road under the car. [okUntilM]: meters until an [State.OK] lane must have been
      * left (null when no lane is OK). [stages]: the decisions ahead in order, the first being the
      * next maneuver's junction; one stage alone is the preview of that junction. [band]: the lanes
-     * of [now] to paint on the map, first and last index. [estimated]: no road profile, the row is
-     * derived from the junction's lanes.
+     * of [now] to paint on the map, first and last index. [arrow]: the one of them the car's arrow
+     * is drawn in ([arrowLane]).
      */
     data class Advice(
         val now: Row,
         val okUntilM: Double?,
         val stages: List<Stage>,
-        val band: IntRange?,
-        val estimated: Boolean,
+        val band: IntRange,
+        val arrow: Int,
         val freeway: Boolean,
     )
 
@@ -56,7 +55,6 @@ object LaneAhead {
         val freewayS: Double = FREEWAY_S,
         val okMinFreewayM: Double = OK_MIN_FREEWAY_M,
         val okMinCityM: Double = OK_MIN_CITY_M,
-        val exitOnlyM: Double = EXIT_ONLY_M,
         val chainM: Double = CHAIN_M,
         val bandScale: Double = BAND_SCALE,
         val bandScaleCity: Double = BAND_SCALE_CITY,
@@ -73,7 +71,6 @@ object LaneAhead {
                     freewayS = c.tune("lanesNowFreewayS", FREEWAY_S).coerceIn(10.0, 180.0),
                     okMinFreewayM = c.tune("lanesOkMinFreewayM", OK_MIN_FREEWAY_M).coerceIn(100.0, 3000.0),
                     okMinCityM = c.tune("lanesOkMinCityM", OK_MIN_CITY_M).coerceIn(20.0, 500.0),
-                    exitOnlyM = c.tune("lanesExitOnlyM", EXIT_ONLY_M).coerceIn(100.0, 2000.0),
                     chainM = c.tune("lanesChainM", CHAIN_M).coerceIn(100.0, 3000.0),
                     bandScale = c.tune("lanesBandScale", BAND_SCALE).coerceIn(1.0, 6.0),
                     bandScaleCity = c.tune("lanesBandScaleCity", BAND_SCALE_CITY).coerceIn(1.0, 6.0),
@@ -92,8 +89,6 @@ object LaneAhead {
     /** A lane one change off counts as fine until this far before the junction. */
     const val OK_MIN_FREEWAY_M = 800.0
     const val OK_MIN_CITY_M = 100.0
-    /** Without a road profile, an exit-only lane at the junction's side is assumed to start here. */
-    const val EXIT_ONLY_M = 400.0
     /** Two lane decisions closer than this are shown as steps. */
     const val CHAIN_M = 1000.0
     /** How many times their true width the map draws the lanes, before a freeway and a city junction. */
@@ -123,8 +118,8 @@ object LaneAhead {
 
     /**
      * The advice for a car [toNextM] meters before step [next] of [steps], at [speedMps], or null
-     * when there is nothing to show: the dial is off, step [next] has no lane decision, or it is
-     * still further than the show distance. [profile] gives the road's own lanes by meters along
+     * when there is nothing to show: the dial is off, step [next] has no lane decision, it is still
+     * further than the show distance, or the map has no lane count for the road at the car. [profile] gives the road's own lanes by meters along
      * [steps] (step 0 at 0), [carM] is the car's position on that scale.
      */
     fun advise(
@@ -143,6 +138,8 @@ object LaneAhead {
         val freeway = first.type in FREEWAY_TYPES || v >= FAST_MPS
         val showM = if (freeway) maxOf(dials.freewayM, v * dials.freewayS) else dials.cityM
         if (toNextM > showM) return null
+        if (profile == null || carM == null) return null
+        val stretch = profile.at(carM) ?: return null
 
         // The decisions after this one that follow closely, each with its distance from the car.
         val stages = mutableListOf(Stage(next, toNextM, junctionRow(first.lanes)))
@@ -158,25 +155,36 @@ object LaneAhead {
         }
 
         val side = sideOf(first)
-        val stretch = carM?.let { profile?.at(it) }
-        val now: Row
-        val estimated: Boolean
-        if (stretch != null) {
-            estimated = false
-            val arrows = stretch.turns?.takeIf { it.size == stretch.count } ?: List(stretch.count) { listOf("straight") }
-            now = statesFor(arrows, first.lanes, side, toNextM, okMin(freeway, dials))
-        } else {
-            estimated = true
-            val exitOnly = exitOnlyCount(first.lanes, side)
-            val arrows = if (exitOnly == 1 && toNextM > dials.exitOnlyM) List(first.lanes.size - exitOnly) { listOf("straight") }
-            else first.lanes.map { it.indications.ifEmpty { listOf("straight") } }
-            now = statesFor(arrows, first.lanes, side, toNextM, okMin(freeway, dials))
-        }
+        val arrows = stretch.turns?.takeIf { it.size == stretch.count } ?: List(stretch.count) { listOf("straight") }
+        // Lanes that turn off before this junction are out, and the rest line up without them.
+        val (offLeft, offRight) = profile.leavingBefore(carM, carM + toNextM)
+        val on = statesFor(arrows.subList(offLeft, arrows.size - offRight), first.lanes, side, toNextM, okMin(freeway, dials))
+        val now = Row(arrows, List(offLeft) { State.AWAY } + on.states + List(offRight) { State.AWAY })
         val okUntil = if (now.states.any { it == State.OK }) toNextM - okMin(freeway, dials) else null
-        val use = now.states.indices.filter { now.states[it] == State.USE }
+        val use = now.states.indices.filter { now.states[it] == State.USE }.ifEmpty { return null }
         // A single junction whose lanes look the same as the road now needs no preview.
         val shown = if (stages.size == 1 && stages[0].row.arrows == now.arrows) emptyList() else stages
-        return Advice(now, okUntil, shown, use.takeIf { it.isNotEmpty() }?.let { it.first()..it.last() }, estimated, freeway)
+        return Advice(now, okUntil, shown, use.first()..use.last(), arrowLane(steps, next, use, stretch.leftSide, dials), freeway)
+    }
+
+    /**
+     * Which of the usable lanes [use] the car's arrow is drawn in: the one at the side the next
+     * maneuver after step [next] leaves by, when that comes soon enough to matter, so one lane
+     * does for both. With none coming up, the slow lane: the rightmost, or the leftmost where
+     * traffic drives on the left ([leftSide]).
+     */
+    internal fun arrowLane(steps: List<Maneuver>, next: Int, use: List<Int>, leftSide: Boolean, dials: Dials): Int {
+        var gap = 0.0
+        for (i in next until steps.lastIndex) {
+            gap += steps[i].distanceMeters
+            val m = steps[i + 1]
+            if (gap > dials.freewayM) break
+            val left = sideOf(m) ?: continue // straight on: look past it
+            val soon = if (m.type in FREEWAY_TYPES) dials.freewayM else dials.chainM
+            if (gap > soon) break
+            return if (left) use.first() else use.last()
+        }
+        return if (leftSide) use.first() else use.last()
     }
 
     private fun okMin(freeway: Boolean, d: Dials) = if (freeway) d.okMinFreewayM else d.okMinCityM
@@ -196,22 +204,6 @@ object LaneAhead {
             valid.last() == m.lanes.lastIndex && valid.first() > 0 -> false
             else -> null
         }
-    }
-
-    /** How many lanes at the [left]/right edge of [lanes] turn that way only and are usable: the
-     *  exit lanes that begin before the junction rather than run the whole road. */
-    internal fun exitOnlyCount(lanes: List<Lane>, left: Boolean?): Int {
-        if (left == null) return 0
-        val toward = if (left) setOf("left", "slight left", "sharp left") else setOf("right", "slight right", "sharp right")
-        val order = if (left) lanes.indices else lanes.indices.reversed()
-        var n = 0
-        for (i in order) {
-            val l = lanes[i]
-            if (!l.valid || l.indications.isEmpty() || !l.indications.all { it in toward }) break
-            n++
-        }
-        // Every lane turning is a turn, not an exit lane beside a through road.
-        return if (n >= lanes.size) 0 else n
     }
 
     /**
@@ -251,7 +243,41 @@ object LaneAhead {
  * a run with one lane count, and the `turn:lanes` markings when the map has them for that run.
  */
 class LaneProfile(val stretches: List<Stretch>) {
-    data class Stretch(val fromM: Double, val toM: Double, val count: Int, val turns: List<List<String>>?)
+    /** [leftSide]: traffic drives on the left there. */
+    data class Stretch(val fromM: Double, val toM: Double, val count: Int, val turns: List<List<String>>?, val leftSide: Boolean = false)
+
+    /**
+     * How many lanes at the left and right edge of the road at [m] turn off before [junctionM]:
+     * marked for a turn only, with fewer such lanes at that edge somewhere on the way there. They
+     * belong to an earlier exit. The outermost leave first. At least one lane is always left.
+     */
+    fun leavingBefore(m: Double, junctionM: Double): Pair<Int, Int> {
+        val here = at(m) ?: return 0 to 0
+        val l = here.turnOnly("left")
+        val r = here.turnOnly("right")
+        if (l + r == 0 || l + r >= here.count) return 0 to 0
+        var minL = l
+        var minR = r
+        for (s in stretches) {
+            // The last meters before the junction may already read as the road taken.
+            if (s.fromM < here.toM - 1e-6 || s.fromM >= junctionM - AT_JUNCTION_M) continue
+            // Unmarked and no narrower: the markings may only be missing, so it says nothing.
+            if (s.turns == null && s.count >= here.count) continue
+            minL = minOf(minL, s.turnOnly("left"))
+            minR = minOf(minR, s.turnOnly("right"))
+        }
+        return (l - minL) to (r - minR)
+    }
+
+    private companion object {
+        const val AT_JUNCTION_M = 60.0
+    }
+
+    /** Lanes in a row from the [side] edge whose every arrow points that way. */
+    private fun Stretch.turnOnly(side: String): Int {
+        val t = turns ?: return 0
+        return (if (side == "left") t else t.asReversed()).takeWhile { a -> a.isNotEmpty() && a.all { side in it } }.size
+    }
 
     /** The stretch at [m], or null where the map gave no lane count. */
     fun at(m: Double): Stretch? {

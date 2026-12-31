@@ -8,7 +8,6 @@ import app.vela.core.nav.LaneAhead.State.AWAY
 import app.vela.core.nav.LaneAhead.State.OK
 import app.vela.core.nav.LaneAhead.State.USE
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -21,6 +20,11 @@ class LaneAheadTest {
     private fun step(type: ManeuverType, lanes: List<Lane>, after: Double = 5000.0) =
         Maneuver(type, "x", at, after, 60.0, lanes = lanes)
 
+    /** A road of [count] lanes all the way, no markings. */
+    private fun road(count: Int, leftSide: Boolean = false) = LaneProfile(listOf(LaneProfile.Stretch(0.0, 100_000.0, count, null, leftSide)))
+    private fun advise(s: List<Maneuver>, toM: Double, mps: Double, p: LaneProfile? = road(4), d: LaneAhead.Dials = dials) =
+        LaneAhead.advise(s, 0, toM, mps, p, carM = 1000.0, dials = d)
+
     // A freeway exit: four through lanes, an exit lane on the right.
     private val exitLanes = listOf(
         lane("straight"), lane("straight"), lane("straight"), lane("straight"),
@@ -28,45 +32,74 @@ class LaneAheadTest {
     )
 
     @Test fun farFromAnExitTheRowIsTheRoadNowWithNoExitArrow() {
-        val a = LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 0, 1800.0, 30.0, dials = dials)!!
+        val a = advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 1800.0, 30.0)!!
         assertEquals(4, a.now.size)
         assertTrue(a.now.arrows.all { it == listOf("straight") })
         assertEquals(listOf(AWAY, AWAY, OK, USE), a.now.states)
         assertEquals(1000.0, a.okUntilM!!, 0.1)
         assertEquals(3..3, a.band)
-        assertTrue(a.estimated)
         // The junction's own lanes come as a preview, since they differ from the road now.
         assertEquals(1, a.stages.size)
         assertEquals(5, a.stages[0].row.size)
     }
 
     @Test fun nearTheExitTheExitLaneShowsAndNoLaneIsFineForNow() {
-        val a = LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 0, 300.0, 30.0, dials = dials)!!
+        val p = LaneProfile(listOf(LaneProfile.Stretch(0.0, 9000.0, 5, exitLanes.map { it.indications })))
+        val a = advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 300.0, 30.0, p)!!
         assertEquals(5, a.now.size)
         assertEquals(listOf(AWAY, AWAY, AWAY, AWAY, USE), a.now.states)
         assertNull(a.okUntilM)
         assertTrue(a.stages.isEmpty())
     }
 
+    @Test fun withNoLaneCountOnTheMapThereIsNoAdvice() {
+        val s = listOf(step(ManeuverType.RAMP_RIGHT, exitLanes))
+        assertNull(advise(s, 300.0, 30.0, null))
+        // The car is in a gap between two tagged stretches.
+        val gap = LaneProfile(listOf(LaneProfile.Stretch(0.0, 900.0, 4, null), LaneProfile.Stretch(1100.0, 3000.0, 4, null)))
+        assertNull(advise(s, 300.0, 30.0, gap))
+    }
+
+    // Three lanes, the two on the right go to the ramp.
+    private val twoToTheRamp = listOf(lane("straight"), lane("slight right", valid = true), lane("slight right", valid = true))
+    private fun arrow(vararg after: Maneuver, gap: Double, leftSide: Boolean = false) =
+        advise(listOf(step(ManeuverType.RAMP_RIGHT, twoToTheRamp, after = gap)) + after, 500.0, 30.0, road(3, leftSide))!!.arrow
+
+    @Test fun theArrowGoesInTheLaneTheNextChangeWants() {
+        val left = step(ManeuverType.KEEP_LEFT, emptyList())
+        val right = step(ManeuverType.TURN_RIGHT, emptyList())
+        val straight = step(ManeuverType.CONTINUE, emptyList(), after = 300.0)
+        assertEquals(1, arrow(left, gap = 600.0))
+        assertEquals(2, arrow(right, gap = 600.0))
+        assertEquals(1, arrow(straight, left, gap = 300.0))
+    }
+
+    @Test fun withNoChangeComingUpTheArrowGoesInTheSlowLane() {
+        val left = step(ManeuverType.KEEP_LEFT, emptyList())
+        assertEquals(2, arrow(gap = 600.0))
+        assertEquals(2, arrow(left, gap = 9000.0))
+        assertEquals(1, arrow(gap = 600.0, leftSide = true))
+    }
+
     @Test fun beyondTheShowDistanceNothingShows() {
-        assertNull(LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 0, 2500.0, 25.0, dials = dials))
+        assertNull(advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 2500.0, 25.0))
         // At 40 m/s, 60 s is 2.4 km.
-        assertTrue(LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 0, 2300.0, 40.0, dials = dials) != null)
+        assertTrue(advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 2300.0, 40.0) != null)
     }
 
     @Test fun aCityTurnShowsFrom300m() {
         val lanes = listOf(lane("left"), lane("straight"), lane("straight"), lane("right", valid = true))
         val s = listOf(step(ManeuverType.TURN_RIGHT, lanes))
-        assertNull(LaneAhead.advise(s, 0, 400.0, 12.0, dials = dials))
-        val a = LaneAhead.advise(s, 0, 250.0, 12.0, dials = dials)!!
+        assertNull(advise(s, 400.0, 12.0))
+        val a = advise(s, 250.0, 12.0, LaneProfile(listOf(LaneProfile.Stretch(0.0, 9000.0, 4, lanes.map { it.indications }))))!!
         // A turn lane is its own turn, so its arrows show as they are.
         assertEquals(listOf("right"), a.now.arrows[3])
         assertEquals(listOf(AWAY, AWAY, OK, USE), a.now.states)
     }
 
-    @Test fun twoExitLanesAreKeptInTheEstimate() {
+    @Test fun bothExitLanesAreUsable() {
         val lanes = listOf(lane("straight"), lane("straight"), lane("straight"), lane("slight right", valid = true), lane("slight right", valid = true))
-        val a = LaneAhead.advise(listOf(step(ManeuverType.KEEP_RIGHT, lanes)), 0, 1500.0, 28.0, dials = dials)!!
+        val a = advise(listOf(step(ManeuverType.KEEP_RIGHT, lanes)), 1500.0, 28.0, road(5))!!
         assertEquals(5, a.now.size)
         assertEquals(listOf(AWAY, AWAY, OK, USE, USE), a.now.states)
         assertEquals(3..4, a.band)
@@ -79,7 +112,6 @@ class LaneAheadTest {
         ))
         val s = listOf(step(ManeuverType.RAMP_RIGHT, listOf(lane("straight"), lane("straight"), lane("straight"), lane("slight right", valid = true))))
         val far = LaneAhead.advise(s, 0, 1500.0, 30.0, profile, carM = 2000.0, dials = dials)!!
-        assertFalse(far.estimated)
         assertEquals(3, far.now.size)
         assertEquals(listOf(AWAY, OK, USE), far.now.states)
         val near = LaneAhead.advise(s, 0, 300.0, 30.0, profile, carM = 3200.0, dials = dials)!!
@@ -89,7 +121,7 @@ class LaneAheadTest {
 
     @Test fun aLeftExitLinesUpOnTheRight() {
         val lanes = listOf(lane("slight left", valid = true), lane("straight"), lane("straight"), lane("straight"))
-        val a = LaneAhead.advise(listOf(step(ManeuverType.RAMP_LEFT, lanes)), 0, 1500.0, 30.0, dials = dials)!!
+        val a = advise(listOf(step(ManeuverType.RAMP_LEFT, lanes)), 1500.0, 30.0, road(3))!!
         assertEquals(listOf(USE, OK, AWAY), a.now.states)
     }
 
@@ -97,7 +129,7 @@ class LaneAheadTest {
         // Ramp right, then keep left on the ramp 300 m on.
         val ramp = step(ManeuverType.RAMP_RIGHT, listOf(lane("straight"), lane("straight"), lane("straight", "right", valid = true)), after = 300.0)
         val keep = step(ManeuverType.KEEP_LEFT, listOf(lane("slight left", valid = true), lane("straight")))
-        val a = LaneAhead.advise(listOf(ramp, keep), 0, 250.0, 14.0, dials = dials)!!
+        val a = advise(listOf(ramp, keep), 250.0, 14.0, road(3))!!
         assertEquals(2, a.stages.size)
         assertEquals(550.0, a.stages[1].inM, 0.1)
         assertEquals(listOf(USE, AWAY), a.stages[1].row.states)
@@ -105,11 +137,11 @@ class LaneAheadTest {
 
     @Test fun lanesThatDecideNothingShowNothing() {
         val all = listOf(lane("straight", valid = true), lane("straight", valid = true))
-        assertNull(LaneAhead.advise(listOf(step(ManeuverType.KEEP_RIGHT, all)), 0, 200.0, 30.0, dials = dials))
+        assertNull(advise(listOf(step(ManeuverType.KEEP_RIGHT, all)), 200.0, 30.0))
     }
 
     @Test fun theDialTurnsItOff() {
-        assertNull(LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 0, 300.0, 30.0, dials = dials.copy(on = false)))
+        assertNull(advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 300.0, 30.0, d = dials.copy(on = false)))
     }
 
     @Test fun profileLookup() {
@@ -118,5 +150,26 @@ class LaneAheadTest {
         assertNull(p.at(15.0))
         assertEquals(3, p.at(20.0)!!.count)
         assertNull(p.at(30.0))
+    }
+
+    @Test fun aLaneForAnEarlierExitIsNeverToBeUsed() {
+        val s = listOf("straight"); val r = listOf("slight right")
+        val two = listOf(lane("none"), lane("none"), lane("none"), lane("slight right", valid = true), lane("slight right", valid = true))
+        // Five lanes with an exit lane, four after that exit, then our own two exit lanes.
+        val p = LaneProfile(listOf(
+            LaneProfile.Stretch(0.0, 1200.0, 5, listOf(s, s, s, listOf("straight", "slight right"), r)),
+            LaneProfile.Stretch(1200.0, 1600.0, 4, listOf(s, s, s, s)),
+            LaneProfile.Stretch(1600.0, 2000.0, 5, listOf(s, s, s, r, r)),
+        ))
+        val a = LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, two)), 0, 1000.0, 27.0, p, carM = 1000.0, dials = dials)!!
+        assertEquals(listOf(AWAY, AWAY, OK, USE, AWAY), a.now.states)
+        assertEquals(3, a.arrow)
+        // Our own exit lane, begun as one and widened to two, does lead there.
+        val own = LaneProfile(listOf(
+            LaneProfile.Stretch(0.0, 1800.0, 4, listOf(s, s, s, r)),
+            LaneProfile.Stretch(1800.0, 2000.0, 5, listOf(s, s, s, r, r)),
+        ))
+        val b = LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, two)), 0, 300.0, 27.0, own, carM = 1700.0, dials = dials)!!
+        assertEquals(listOf(AWAY, AWAY, AWAY, USE), b.now.states)
     }
 }

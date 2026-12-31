@@ -425,9 +425,9 @@ Each says what a check would look at. Take one off the list when it has been see
 - The turn card, the car's lane image and the map's lane band show the lanes of the road the car
   is on near a lane decision, with the usable ones filled and the ones fine for now dashed (SPEC
   10.2, Lanes ahead, dial `lanesNow`): unit tests and a simulated drive. Not yet seen on a real
-  drive: a freeway exit with a downloaded region (the exit lane appears where it begins), the same
-  exit with no region (the estimate), an exit then a keep on the ramp (the steps), and whether the
-  drawn road, wider than the real one, reads well beside a parallel road.
+  drive: a freeway exit with a downloaded region (the exit lane appears where it begins), an exit
+  then a keep on the ramp (the steps), and whether the drawn road, wider than the real one, reads
+  well beside a parallel road.
 
 #### Leaving a lot, and re-checks
 

@@ -122,9 +122,9 @@ down. Gray: the rest. The card shows this from 300 m before a city junction, and
 one from 2 km or 60 seconds of travel, whichever is further.
 
 Where the lanes change come from the downloaded region of the area: a lookup every 30 m along the
-route reads the `lanes` and `turn:lanes` of the one-way road under it, once per route. Without a
-region the junction's own lanes stand in, and a single exit-only lane is left out until 400 m
-before the exit, where such a lane usually begins. Under the row a small one previews the
+route reads the `lanes` and `turn:lanes` of the one-way road under it, once per route. Where the
+map has no lane count (no region downloaded, a road nobody tagged, a two-way road) Vela shows no
+lanes at all: a guess can send you to a lane that is not there. Under the row a small one previews the
 junction's lanes; two junctions close together (an exit, then a keep on the ramp) show as steps,
 the road now framed, then each junction and how far it is.
 
@@ -132,8 +132,10 @@ The map draws the same lanes on the road ahead: a road surface with its edges an
 blue band over the lanes to be in. It is a drawing laid along the route, wider than the real road
 (three times before a freeway junction, twice in town), because at true size a lane is about 8 dp
 across at freeway zoom. The surface is opaque and hides the map's own road, so the two never have
-to line up. At the split the lane lines end and the band slides onto the road you take over the
-80 m after it (40 m in town). The camera tilts to 60 degrees while it shows and comes half a zoom
+to line up. The route and your arrow run down the lane to be in: of the blue lanes, the one on the
+side of the turn after this one when that follows soon, else the rightmost (the leftmost where
+traffic drives on the left). At the split the blue goes straight on along your route and the other
+lanes fall away beside it. The camera tilts to 60 degrees while it shows and comes half a zoom
 level closer for the last 500 m. The car's card gets the same row as its lane image.
 
 Vela never says which lane the car is in. A phone has no camera on the road, and GPS is not that

@@ -52,4 +52,22 @@ class LaneProfilesTest {
     @Test fun nothingReadIsNoProfile() {
         assertNull(LaneProfiles.build(LaneProfiles.samples(line), emptyList()))
     }
+
+    @Test fun aMissedLookupIsBridgedAndAnUntaggedRoadIsNot() {
+        val line = listOf(app.vela.core.model.LatLng(38.55, -121.74), app.vela.core.model.LatLng(38.56, -121.74))
+        val smp = LaneProfiles.samples(line).take(6)
+        val three = LaneProfiles.Read(3, null)
+        assertEquals(1, LaneProfiles.build(smp, listOf(three, null, null, three, three, three))!!.stretches.size)
+        assertEquals(2, LaneProfiles.build(smp, listOf(three, null, null, null, three, three))!!.stretches.size)
+        assertEquals(2, LaneProfiles.build(smp, listOf(three, LaneProfiles.Read(0, null), three, three, three, three))!!.stretches.size)
+        // Not bridged between two different roads.
+        val two = LaneProfiles.build(smp, listOf(three, null, LaneProfiles.Read(2, null), three, three, three))!!.stretches
+        assertEquals(listOf(3, 2, 3), two.map { it.count })
+        assertEquals(30.0, two[0].toM, 1e-6)
+    }
+
+    @Test fun theDrivingSideComesFromTheRegion() {
+        for (id in listOf("great-britain", "great-britain-scotland", "japan-kanto", "india", "malta")) org.junit.Assert.assertTrue(id, LaneProfiles.leftSide(id))
+        for (id in listOf("netherlands", "netherlands-utrecht", "indiana", "france", "american-oceania")) org.junit.Assert.assertFalse(id, LaneProfiles.leftSide(id))
+    }
 }

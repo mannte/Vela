@@ -11273,7 +11273,9 @@ turns all of it off and brings back the junction's lanes.
   has them, else every lane straight. A lane only has a turn arrow once it really turns.
 - Each lane has a state. USE (filled blue, white arrows): it lines up with a usable lane of the
   junction. The rows line up on the side away from the turn, since lanes are added and dropped
-  at the side a junction leaves by. When no lane lines up (the exit lane has not begun), the lane
+  at the side a junction leaves by. Lanes at an edge marked for a turn only that are gone again
+  more than 60 m before the junction belong to an earlier exit (`LaneProfile.leavingBefore`): they are AWAY and
+  left out of the lining up. When no lane lines up (the exit lane has not begun), the lane
   at the turn's side is USE, the one the exit lane opens from. OK (dashed outline): one lane
   change from a USE lane, while more than `lanesOkMinFreewayM` (800 m) or `lanesOkMinCityM`
   (100 m) remain; the card says how long ("Dashed lanes: change within 1.0 km"). AWAY (gray):
@@ -11281,26 +11283,34 @@ turns all of it off and brings back the junction's lanes.
 - The road's lanes come from the installed region files (`RouteEngine.laneProfile`,
   `LaneProfiles`): a road lookup every 30 m along the route's line, the nearest one-way road
   within 12 m heading within 40 degrees of the line, its OSM `lanes` and `turn:lanes`. OsmAnd
-  keeps no per-direction lane tags, so two-way roads have none. Read once per route off the main
-  thread (`LaneGuide`). Without a covering file the junction's own lanes stand in, with a single
-  exit-only lane at the turn's side (usable, every arrow toward the turn) left out until
-  `lanesExitOnlyM` (400 m) before the junction. Two or more exit lanes are kept.
+  keeps no per-direction lane tags, so two-way roads have none. Read once per line off the main
+  thread (`LaneGuide`): a new route object on the same line keeps the profile, and a read replaced
+  by a later one never writes over it. One or two lookups in a row that find no road, between two of the same lanes,
+  are bridged. Where the map gives no lane count at the car (untagged, two-way, no covering file)
+  nothing shows: no row, no drawing, and the junction's own lanes stay off the card too, since a
+  guessed row can send a driver to a lane that is not there.
 - A junction whose lanes differ from the row shows as a small preview row under it ("At the
   junction"). Two or more decisions within `lanesChainM` (1,000 m) of each other show as steps:
   the road now, framed, then each junction's lanes with its distance.
 - The phone never says which lane the car is in: it has no camera, and GPS is not that precise.
 - The map draws the lanes (`LaneBand`, `LaneBandLayer`): from 60 m behind the car to 150 m past
   the junction, an opaque road surface over the route line, a blue band over the USE lanes, white
-  road edges and dashed lane lines, from z14.5, faded in from z15 to z15.7. The surface is a drawing
-  centered on the route's line. The line is not always the carriageway's middle and the basemap draws
-  roads at a width of its own, so the lanes are drawn `lanesBandScale` (3) times their true 3.5 m
-  before a freeway junction (a ramp, fork, keep or merge) and `lanesBandScaleCity` (2) times before
-  any other, and the surface hides the road under it. It also covers the route's traffic colors.
+  road edges and dashed lane lines, from z14.5, faded in from z15 to z15.7. The basemap draws roads
+  at a width of its own, so the lanes are drawn `lanesBandScale` (3) times their true 3.5 m before a
+  freeway junction (a ramp, fork, keep or merge) and `lanesBandScaleCity` (2) times before any
+  other, and the surface hides the road under it. It also covers the route's traffic colors.
+- The route's line, and so the car's arrow, runs down the middle of one USE lane
+  (`LaneAhead.arrowLane`): the one at the side the next maneuver after this junction leaves by, when
+  that is a freeway one within `lanesNowFreewayM` of it or any other within `lanesChainM`. With none
+  coming up it is the rightmost USE lane, or the leftmost where traffic drives on the left, which
+  comes from the routing region's id (`LaneProfiles.leftSide`). The arrow shows the lane to be in,
+  not the lane the car is in.
 - The shape is worked out as points on the ground every 10 m (5 m in a city) on the line averaged
   over three points each way, not as a line offset, which spikes at close vertices. A change of
   lanes is spread over the 80 m after it (40 m in a city), never before it. At the split the lane
-  lines end and the surface and band slide onto the road taken over the same distance, then narrow
-  to true width.
+  lines end, the band goes on along the line and the other lanes fall away over the same distance;
+  then the band narrows onto the line. Where the map stops giving a lane count before the junction,
+  the drawing stops there, narrowing over its last 70 m.
 - It is worked out again every 200 m of travel and at each step, never per fix. It sits above the
   route line and the turn arrows. Route pieces that arrive during the drive are placed over it, so
   the order is checked every second and the band seated again (`MapLayerOrder.laneBandNeedsSeat`).
@@ -13088,7 +13098,6 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `lanesBandZoom` | 0.5 (`LaneAhead.BAND_ZOOM`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera comes closer near a lane decision (10.2, Lanes ahead); 0 leaves the zoom alone |
 | `lanesBandZoomM` | 500 (`LaneAhead.BAND_ZOOM_M`) | 0 to 2000 | remote+adb | `LaneAhead.kt` | how far before the junction it does |
 | `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this show as steps (10.2, Lanes ahead) |
-| `lanesExitOnlyM` | 400 (`LaneAhead.EXIT_ONLY_M`) | 100 to 2000 | remote+adb | `LaneAhead.kt` | with no road lanes from a region file, a single exit-only lane shows from this far before its junction (10.2, Lanes ahead) |
 | `lanesHeal` | 1 | switch | remote+adb | `RouteHeal.kt` | a reroute's route whose matched stretches went without lane detail is re-checked on the fast cadence and the same course with lanes replaces it (4.6, Rechecks and faster routes); 0 keeps it |
 | `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the turn card, the car's lane image and the map's lane band show the lanes of the road under the car (10.2, Lanes ahead); 0 shows the junction's lanes as before |
 | `lanesNowCityM` | 300 (`LaneAhead.CITY_M`) | 50 to 1500 | remote+adb | `LaneAhead.kt` | how far before a city junction its lanes show |

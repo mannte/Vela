@@ -9,7 +9,9 @@ import kotlin.math.hypot
  * The lane band on the map (SPEC 10.2, Lanes ahead): from a little behind the car to a little past
  * the next lane decision, a road surface laid over the route line with its lane lines, and the
  * band over the lanes to use. Lanes are drawn wider than they are ([LaneAhead.Dials.bandScale]),
- * so the surface covers the basemap's road and nothing has to line up with it.
+ * so the surface covers the basemap's road and nothing has to line up with it. The route line runs
+ * down the lane the car's arrow is drawn in ([LaneAhead.Advice.arrow]), one of the lanes to use, so
+ * the band never leaves the line and the other lanes fall away beside it at the split.
  *
  * Everything is worked out as points on the ground, never as a line offset in the renderer, which
  * spikes at close vertices.
@@ -23,10 +25,12 @@ object LaneBand {
     const val PAST_M = 150.0
     /** How far behind the car it starts, so it reaches under the puck, meters. */
     const val BEHIND_M = 60.0
-    /** A change of lanes, the slide onto the road taken included, is spread over this many meters
-     *  after it, never before it: a band that slid early would say to leave early. */
+    /** A change of lanes, the other lanes falling away at the split included, is spread over this
+     *  many meters after it, never before it: a road that narrowed early would say to leave early. */
     const val SLIDE_FREEWAY_M = 80.0
     const val SLIDE_CITY_M = 40.0
+    /** Where the drawing stops short of the junction, it narrows onto the line over this. */
+    const val STOP_M = 70.0
     /** The spacing of the drawn points, meters. The line is averaged over three each way. */
     const val POINT_FREEWAY_M = 10.0
     const val POINT_CITY_M = 5.0
@@ -42,15 +46,17 @@ object LaneBand {
     /** What the map draws: the road and band from section to section, and the [laneLines]. */
     data class Drawing(val sections: List<Section>, val laneLines: List<List<LatLng>>)
 
-    /** Lanes from [from] to [to] along the line: [count] of them, [first] to [last] to use. */
-    private class Cut(val from: Double, val to: Double, val count: Int, val first: Int, val last: Int) {
-        val edges = doubleArrayOf(-count / 2.0, count / 2.0, first - count / 2.0, last + 1 - count / 2.0)
-        fun same(o: Cut) = count == o.count && first == o.first && last == o.last
+    /** Lanes from [from] to [to] along the line: [count] of them, [first] to [last] to use, the
+     *  line down the middle of lane [arrow]. */
+    private class Cut(val from: Double, val to: Double, val count: Int, val first: Int, val last: Int, val arrow: Int) {
+        val edges = doubleArrayOf(0.0, count.toDouble(), first.toDouble(), last + 1.0).also { for (i in it.indices) it[i] -= arrow + 0.5 }
+        fun same(o: Cut) = count == o.count && first == o.first && last == o.last && arrow == o.arrow
     }
 
     /**
      * The drawing for a car at [carM] meters along [line] ([cum] its cumulative meters), [toNextM]
-     * before step [next] of [steps], or null when [LaneAhead] has no advice there.
+     * before step [next] of [steps], or null when [LaneAhead] has no
+     * advice there. Where the map stops giving a lane count, the drawing stops too.
      */
     fun draw(
         line: List<LatLng>,
@@ -72,20 +78,24 @@ object LaneBand {
             val to = minOf(junction, x + ADVICE_M)
             val at = maxOf(x, minOf(carM, junction)) // behind the car, the car's own lanes
             val a = LaneAhead.advise(steps, next, junction - at, speedMps, profile, at, dials)
-            val band = a?.band
+                ?: break
+            val c = Cut(x, to, a.now.size, a.band.first, a.band.last, a.arrow)
             val last = cuts.lastOrNull()
-            // No answer for a stretch: the lanes before it go on.
-            val c = if (band != null) Cut(x, to, a.now.size, band.first, band.last)
-                else Cut(x, to, last?.count ?: return null, last.first, last.last)
-            if (last != null && last.same(c)) cuts[cuts.lastIndex] = Cut(last.from, to, c.count, c.first, c.last) else cuts += c
+            if (last != null && last.same(c)) cuts[cuts.lastIndex] = Cut(last.from, to, c.count, c.first, c.last, c.arrow) else cuts += c
             x = to
         }
         if (cuts.isEmpty()) return null
         // By the kind of junction, not the speed, so braking for a turn does not change the size.
         val fast = steps[next].type in LaneAhead.FREEWAY_TYPES
-        val into = steps.getOrNull(next)?.lanes?.count { it.valid } ?: 0
-        val end = if (into > 0) minOf(cum.last(), junction + PAST_M) else junction
-        if (end > junction) cuts += Cut(junction, end, into, 0, into - 1)
+        val into = if (x >= junction) steps[next].lanes.count { it.valid } else 0
+        val end = if (into > 0) minOf(cum.last(), junction + PAST_M) else x
+        if (end > junction) {
+            // Every lane of the road taken is one to use; the arrow keeps its place among them, from
+            // the side it was nearer to.
+            val c = cuts.last()
+            val arrow = (if (c.arrow == c.last) into - 1 else c.arrow - c.first).coerceIn(0, into - 1)
+            cuts += Cut(junction, end, into, 0, into - 1, arrow)
+        }
 
         val step = if (fast) POINT_FREEWAY_M else POINT_CITY_M
         val n = maxOf(2, kotlin.math.ceil((end - start) / step).toInt() + 1)
@@ -100,7 +110,7 @@ object LaneBand {
         }
         val cx = smooth(rx); val cy = smooth(ry)
 
-        // The four edges in lanes from the middle, each the average over the slide behind it.
+        // The four edges in lanes from the line, each the average over the slide behind it.
         val slide = if (fast) SLIDE_FREEWAY_M else SLIDE_CITY_M
         val back = (slide / step).toInt()
         val cutOf = IntArray(n)
@@ -115,10 +125,14 @@ object LaneBand {
         }
         // Lanes are drawn wide up to the slide's end, then narrow to true size where the band stops.
         val scale = if (fast) dials.bandScale else dials.bandScaleCity
-        val narrowFrom = junction + slide
-        fun laneM(m: Double): Double {
-            val t = if (m <= narrowFrom || end <= narrowFrom) 0.0 else (m - narrowFrom) / (end - narrowFrom)
-            return LANE_M * (scale + (1.0 - scale) * t)
+        val narrowFrom = if (into > 0) junction + slide else maxOf(carM, end - STOP_M)
+        fun narrowed(m: Double) = if (m <= narrowFrom || end <= narrowFrom) 0.0 else (m - narrowFrom) / (end - narrowFrom)
+        fun laneM(m: Double): Double = LANE_M * (scale + (1.0 - scale) * narrowed(m))
+        // There the band also centers on the line and the other lanes go, so it runs out as the line.
+        for (i in 0 until n) {
+            val t = narrowed(s[i])
+            val half = (edges[i][3] - edges[i][2]) / 2
+            for (k in 0..3) edges[i][k] += ((if (k % 2 == 0) -half else half) - edges[i][k]) * t
         }
         val nx = DoubleArray(n); val ny = DoubleArray(n) // to the right of travel
         for (i in 0 until n) {
@@ -127,7 +141,7 @@ object LaneBand {
             val len = hypot(dx, dy)
             if (len > 1e-6) { nx[i] = dy / len; ny[i] = -dx / len } else if (i > 0) { nx[i] = nx[i - 1]; ny[i] = ny[i - 1] }
         }
-        /** The points [off] lanes right of the middle; one that would run backward, inside a bend
+        /** The points [off] lanes right of the line; one that would run backward, inside a bend
          *  tighter than the offset, stays where the last one was. */
         fun side(from: Int, to: Int, off: (Int) -> Double): List<LatLng> {
             var px = 0.0; var py = 0.0

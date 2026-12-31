@@ -211,8 +211,9 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
 - Lane guidance for the road you are on now: near a lane decision the turn card shows the lanes
   under the car, the ones to be in filled blue, the ones fine for a while dashed, and a turn arrow
   only once a lane really turns, so no one leaves an exit early. Close junctions show as steps,
-  and the map paints the lanes and a blue band over the ones to use. Lane counts come from a
-  downloaded region where there is one.
+  and the map paints the lanes and a blue band over the ones to use. The arrow
+  rides in the lane that suits the turn after it. Lane counts come from a downloaded region; where
+  the map has none, no lanes show.
 - Short turn text where there is little room: Android Auto's turn card and next-step strip and the
   phone's "Then" tab say "Exit 72B toward CA 113 N". English for now.
 - "Written directions on the turn card" (on by default): off, the turn card keeps its arrow,
