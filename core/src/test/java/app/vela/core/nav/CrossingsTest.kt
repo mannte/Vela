@@ -118,4 +118,27 @@ class CrossingsTest {
         assertTrue(beside(false).all { x(it) <= line + 0.3 })
         assertTrue(beside(true).all { x(it) >= line + 3 * w - 0.3 })
     }
+
+    @Test fun aLaneThatEndsBeforeTheStopLineEndsOnItsOwnSide() {
+        // Three lanes, the left one without an arrow; the last 30 m and the card have the other two.
+        val card = Maneuver(ManeuverType.TURN_RIGHT, "x", line[60], 200.0, 20.0, lanes = listOf(lane("straight", false), Lane(listOf("straight", "right"), true)))
+        val both = listOf(listOf("straight"), listOf("straight", "right"))
+        val at = cum[60]
+        val x = Crossings.of(
+            listOf(Crossing.Way(arm(1.0, 0.0), 2, 1), Crossing.Way(arm(0.0, 1.0), 1, 2), Crossing.Way(arm(-1.0, 0.0), 1, 1)).map { w -> w.copy(line = w.line.map { p(x(it) - 200, y(it)) }) },
+            p(-200.0, 0.0), line, cum, at, false,
+        )!!
+        val road = LaneProfile(listOf(LaneProfile.Stretch(at - 200, at - 30, 3, listOf(listOf("none")) + both), LaneProfile.Stretch(at - 30, at, 2, both), LaneProfile.Stretch(at, at + 200, 2, null)), crossings = listOf(x))
+        val a = LaneAhead.advise(listOf(card), 0, 100.0, 10.0, road, at - 100, dials)!!
+        assertEquals(2..2, a.band)
+        val d = LaneBand.draw(line, cum, listOf(card), 0, at - 100, 100.0, 10.0, road, dials)!!
+        // West along y = 0: right is north. The blue is the right lane all the way.
+        for (q in d.sections.filter { it.atM in at - 100..at - 21 }) {
+            assertEquals(0.5 * w, y(q.right), 0.1)
+            assertEquals(0.5 * w, y(q.bandRight), 0.1)
+            assertEquals(-0.5 * w, y(q.bandLeft), 0.1)
+        }
+        assertEquals(-2.5 * w, y(d.sections.last { it.atM < at - 60 }.left), 0.1)
+        assertEquals(-1.5 * w, y(d.sections.last { it.atM < at - 21 }.left), 0.1)
+    }
 }

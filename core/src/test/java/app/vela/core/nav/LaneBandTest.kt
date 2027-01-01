@@ -318,4 +318,37 @@ class LaneBandTest {
         d.sections.filter { it.atM > c[10] + 1 }.forEach { assertEquals(it.bandRight, it.right); assertEquals(it.bandLeft, it.left) }
         assertTrue(d.sections.filter { it.atM < c[10] - 1 }.all { it.right != it.bandRight })
     }
+
+    // A ramp of three lanes that a road of three joins on the left 1,810 m along, where the map has
+    // all six for a moment, and an exit of two lanes 1.7 km on.
+    private val merge = LaneProfile(
+        listOf(LaneProfile.Stretch(0.0, 1800.0, 3, null), LaneProfile.Stretch(1800.0, 1830.0, 6, null), LaneProfile.Stretch(1830.0, 3200.0, 5, null)),
+        listOf(LaneProfile.SideRoad(1810.0, joins = true, right = false, lanes = 3, line = off(1810.0, -3.0, back = true))),
+    )
+    private val exitOfTwo = Maneuver(
+        ManeuverType.RAMP_RIGHT, "x", line[28], 100.0, 5.0,
+        lanes = listOf(lane("straight"), lane("straight"), lane("straight"), lane("slight right", valid = true), lane("slight right", valid = true)),
+    )
+    private fun ramp(carM: Double, dials: LaneAhead.Dials = this.dials) = LaneBand.draw(line, cum, listOf(exitOfTwo), 0, carM, 3200.0 - carM, 30.0, merge, dials)
+
+    @Test fun theLanesOfARampRunOnIntoTheRoadItJoinsWithoutABend() {
+        val d = ramp(1700.0)!!
+        // The two right lanes of the ramp are the two exit lanes of the road.
+        d.sections.filter { it.atM in 1700.0..3100.0 }.forEach {
+            assertEquals(-1.5 * laneM, east(it.bandLeft), 0.1)
+            assertEquals(0.5 * laneM, east(it.bandRight), 0.1)
+            assertEquals(0.5 * laneM, east(it.right), 0.1)
+        }
+        assertEquals(-2.5 * laneM, east(d.sections.last { it.atM < 1790 }.left), 0.1)
+        assertEquals(-4.5 * laneM, east(d.sections.first { it.atM > 1830 }.left), 0.1)
+        // The road that joins is there beside it.
+        assertTrue(d.sides.isNotEmpty())
+    }
+
+    @Test fun aRampShowsNoLanesUntilTheRoadItJoinsIsAlongside() {
+        assertNull(ramp(1500.0))
+        assertNotNull(ramp(1600.0))
+        assertNotNull(ramp(1500.0, dials.copy(merges = false)))
+        assertNotNull(ramp(1500.0, dials.copy(mergeM = 400.0)))
+    }
 }

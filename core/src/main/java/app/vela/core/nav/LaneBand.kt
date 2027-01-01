@@ -58,6 +58,8 @@ object LaneBand {
     const val TURN_LEAST_M = 45.0
     /** And the blue keeps the lane it turned into for this far. */
     const val TURN_HOLD_M = 30.0
+    /** The lanes of a road are the ones at its stop line this far before a crossing drawn whole. */
+    const val SETTLE_M = 25.0
     private const val SMOOTH = 3
 
     /** One cross-section: the road's two edges and the band's two, on the ground. */
@@ -225,7 +227,7 @@ object LaneBand {
         alt: Alternative? = null,
     ): Drawing? {
         if (line.size < 2 || cum.size != line.size || profile == null) return null
-        val profile = if (alt == null) profile else LaneProfile(profile.stretches, profile.sideRoads, profile.roads)
+        val profile = (if (dials.merges) profile.settled else profile).let { if (alt == null) it else LaneProfile(it.stretches, it.sideRoads, it.roads) }
         // A crossing drawn whole has its one-way streets already.
         val known = if (dials.sideRoads) profile.sideRoads.filter { r -> !dials.crossings || profile.crossings.none { abs(it.atM - r.atM) <= SIDE_MATCH_M } } else emptyList()
         val start = maxOf(0.0, carM - BEHIND_M)
@@ -240,6 +242,7 @@ object LaneBand {
 
         // Lined up as this route's own lanes are, so the two never claim the same lane.
         val ways = alt?.let { it.copy(step = it.step.copy(type = steps[main.step].type)) }
+        fun whole(node: Node) = dials.crossings && steps[node.step].type in CORNERS && profile.crossingAt(node.turnM) != null
         fun rawAt(node: Node, m: Double): Raw? {
             val to = maxOf(0.0, node.turnM - m)
             val a = LaneAhead.advise(steps, node.step, to, speedMps, profile, m, dials) ?: return null
@@ -268,8 +271,10 @@ object LaneBand {
                 }
                 x = to
             }
-            // The last meters can already read as the road taken, or the wider way into the split.
-            if (x >= node.m && raw.size > 1 && node.m - raw.last().from <= SIDE_MATCH_M) {
+            // The last meters can already read as the road taken, or the wider way into the split. Not
+            // where the map has the whole crossing, and as many lanes at its stop line.
+            val atLine = if (whole(node)) profile.crossingAt(node.turnM)?.let { it.arms[it.from].lanesIn } else null
+            if (x >= node.m && raw.size > 1 && node.m - raw.last().from <= SIDE_MATCH_M && raw.last().count != atLine) {
                 raw.removeAt(raw.lastIndex)
                 raw[raw.lastIndex] = raw.last().let { Raw(it.from, node.m, it.count, it.first, it.last, it.arrow, it.green, it.off) }
             }
@@ -277,7 +282,6 @@ object LaneBand {
         }
         // Worked out from further back than it is drawn: a lane that began just behind the car is
         // then drawn the same each time. Up to each junction in turn, as far as the map has the lanes.
-        fun whole(node: Node) = dials.crossings && steps[node.step].type in CORNERS && profile.crossingAt(node.turnM) != null
         val runs = ArrayList<Pair<Node, List<Raw>>>()
         var x = maxOf(0.0, start - shift)
         for (node in nodes) {
@@ -354,6 +358,13 @@ object LaneBand {
                     val own = sideRoads.filter { it !in splits && it.joins == (d > 0) && abs(it.atM - q.from) <= SIDE_MATCH_M }.minByOrNull { abs(it.atM - q.from) }
                     if (own != null) { from = own.atM.coerceIn(p!!.from, q.to); step = true; right = own.right }
                     else if (d > 0) sideRoads.firstOrNull { it !in splits && !it.joins && it.atM > q.from }?.let { right = it.right }
+                    // Before a whole crossing a lane ends on the side that leaves the blue where it is.
+                    if (own == null && d < 0 && whole(node) && p != null) {
+                        fun moved(by: Int) = abs(p.l + by + q.last + 1 - p.br) + abs(p.l + by + q.first - p.bl)
+                        right = if (moved(0) == moved(-d)) right else moved(0) < moved(-d)
+                        // And it has ended at the stop line.
+                        from = minOf(from, node.m - 2 * SETTLE_M).coerceAtLeast(minOf(from, p.from + 1))
+                    }
                     if (!right) l -= d
                     // A lane more for an exit that has its lane: that one stays outside.
                     val exit = known.firstOrNull { it !in splits && !it.joins && it.atM > q.from && it.atM < node.m - SIDE_MATCH_M }
@@ -425,7 +436,7 @@ object LaneBand {
                 ci++
                 val c = cuts[ci]; val p = cuts[ci - 1]
                 val o = openings.firstOrNull { it.from == c.from }
-                val over = o?.overM ?: slide
+                val over = o?.overM ?: runs.firstOrNull { it.first.m > c.from }?.first?.takeIf { whole(it) }?.let { (it.m - SETTLE_M - c.from).coerceIn(10.0, slide) } ?: slide
                 tl.to(c.l.toDouble(), c.from, c.stepL, over); tr.to(c.r.toDouble(), c.from, c.stepR, over)
                 // A band at the road's edge goes with that edge. Green lanes end at the split.
                 tbl.to(c.bl.toDouble(), c.from, c.stepL && c.bl == c.l, over); tbr.to(c.br.toDouble(), c.from, c.stepR && c.br == c.r, over)

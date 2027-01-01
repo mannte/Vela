@@ -141,7 +141,9 @@ over to the lane for that one. With any street's lanes missing it draws none, an
 say it, because one arm of a crossing alone reads wrong. An
 exit lane opens at the outer edge, runs along beside the road and bends away at its exit, with a
 thick block marking between it and your lanes. Where a second exit lane is added, the first keeps
-to the outside and the new one opens between it and the road. A slip road comes in the same way. At the split
+to the outside and the new one opens between it and the road. A slip road comes in the same way. On a ramp
+yourself, the map stays plain until the road you join is within 250 m. Then both roads show their own
+lanes, and the blue ones of the ramp run on into that road's lanes for the next exit. At the split
 the blue goes on along your route and the other lanes follow their own road, fading out. A second split
 close after the first is in the same drawing, and after a split the lanes stay on the map for 150 m
 more, until the roads have parted on the ground too. The camera tilts to 60 degrees while it shows. Far off it stands back,

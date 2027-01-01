@@ -215,6 +215,8 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   lanes that lead onto it and the time it saves. The arrow
   rides in the lane that suits the turn after it. Lane counts come from a downloaded region; where
   the map has none, the map draws no lanes and the turn card shows the junction's own.
+- On a ramp, the lanes show once the road it joins is alongside, and your blue lanes run on into that
+  road's lanes for the next exit.
 - Before a turn, the whole crossing where the map has the lanes of all its streets: every street with
   its lanes and stop lines, and a blue path from your lane into the right lane of the next street,
   which then moves over for the turn after it. At other turns the card's arrows say it.

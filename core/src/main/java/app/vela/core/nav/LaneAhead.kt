@@ -69,6 +69,9 @@ object LaneAhead {
         val atTurns: Boolean = false,
         /** Draw the whole crossing before a turn where the map has the lanes of all its streets. */
         val crossings: Boolean = true,
+        /** On a ramp, line the lanes up with the road it joins, and draw them from [mergeM] before that. */
+        val merges: Boolean = true,
+        val mergeM: Double = MERGE_M,
     ) {
         companion object {
             fun current(): Dials {
@@ -90,6 +93,8 @@ object LaneAhead {
                     sideRoads = c.tune("lanesSideRoads", 1.0) >= 0.5,
                     atTurns = c.tune("lanesAtTurns", 0.0) >= 0.5,
                     crossings = c.tune("lanesCrossings", 1.0) >= 0.5,
+                    merges = c.tune("lanesMerges", 1.0) >= 0.5,
+                    mergeM = c.tune("lanesMergeM", MERGE_M).coerceIn(50.0, 2000.0),
                 )
             }
         }
@@ -115,6 +120,10 @@ object LaneAhead {
      *  screen from there on. */
     const val BAND_OUT = 0.45
     const val BAND_OUT_M = 640.0
+    /** On a ramp the lanes show from this far before the road it joins. */
+    const val MERGE_M = 250.0
+    /** The lanes after a merge are read this far past it. */
+    private const val MERGED_M = 45.0
     /** At or above this speed a junction is treated as a freeway one, in m/s (about 70 km/h). */
     const val FAST_MPS = 19.4
 
@@ -199,7 +208,14 @@ object LaneAhead {
         val freeway = freewayNow(first, toNextM, speedMps, profile, carM)
         if (toNextM > showM(freeway, speedMps, dials)) return null
         if (profile == null || carM == null) return null
+        val profile = if (dials.merges) profile.settled else profile
         val stretch = profile.at(carM) ?: return null
+        val side = sideOf(first)
+        // The roads that still join on the side away from the junction's: their lanes come in there.
+        val joins = if (!dials.merges || side == null) emptyList()
+            else profile.sideRoads.filter { it.joins && it.right == side && it.atM > carM && it.atM + MERGED_M < carM + toNextM }
+        // On a ramp, a wide road still to be joined: its lanes mean nothing until it is alongside.
+        if (joins.lastOrNull { it.lanes >= stretch.count }?.let { it.atM - carM > dials.mergeM } == true) return null
 
         // The decisions after this one that follow closely, each with its distance from the car.
         val stages = mutableListOf(Stage(next, toNextM, junctionRow(first.lanes)))
@@ -214,17 +230,33 @@ object LaneAhead {
             stages += Stage(i, at, junctionRow(m.lanes))
         }
 
-        val side = sideOf(first)
         val arrows = stretch.turns?.takeIf { it.size == stretch.count } ?: List(stretch.count) { listOf("straight") }
         // Lanes that turn off before this junction are out, and the rest line up without them.
         val (offLeft, offRight) = profile.leavingBefore(carM, carM + toNextM)
         val on = statesFor(arrows.subList(offLeft, arrows.size - offRight), first.lanes, side, toNextM, okMin(freeway, dials))
-        val now = Row(arrows, List(offLeft) { State.AWAY } + on.states + List(offRight) { State.AWAY })
+        val now = joins.firstOrNull()?.let { merged(steps, next, toNextM, speedMps, profile, carM, dials, it, arrows, side == true) }
+            ?: Row(arrows, List(offLeft) { State.AWAY } + on.states + List(offRight) { State.AWAY })
         val okUntil = if (now.states.any { it == State.OK }) toNextM - okMin(freeway, dials) else null
         val use = now.states.indices.filter { now.states[it] == State.USE }.ifEmpty { return null }
         // A single junction whose lanes look the same as the road now needs no preview.
         val shown = if (stages.size == 1 && stages[0].row.arrows == now.arrows) emptyList() else stages
         return Advice(now, okUntil, shown, use.first()..use.last(), arrowLane(steps, next, use, stretch.leftSide, dials) { m, gap -> freewayJunction(m, profile, carM + toNextM + gap) }, freeway, junctionRow(first.lanes))
+    }
+
+    /**
+     * The row of a road with lanes [arrows] that [join] adds lanes to on the way: as they are
+     * once it has, without the ones it brings at the far side. Null when it adds none.
+     */
+    private fun merged(
+        steps: List<Maneuver>, next: Int, toNextM: Double, speedMps: Double?, profile: LaneProfile, carM: Double, dials: Dials,
+        join: LaneProfile.SideRoad, arrows: List<List<String>>, left: Boolean,
+    ): Row? {
+        val past = join.atM + MERGED_M - carM
+        val after = advise(steps, next, toNextM - past, speedMps, profile, carM + past, dials)?.now ?: return null
+        if (after.size <= arrows.size) return null
+        val own = if (join.right) after.states.take(arrows.size) else after.states.takeLast(arrows.size)
+        if (State.USE in own) return Row(arrows, own)
+        return Row(arrows, own.mapIndexed { j, s -> if (j == (if (left) 0 else own.lastIndex)) State.USE else s })
     }
 
     /**
@@ -287,10 +319,16 @@ object LaneAhead {
      * it. The lanes a junction adds are its turn lanes, whichever way the route goes: on
      * "straight, straight, right, right" a road of two lanes leads to the two straight ones, for a
      * step to the left as well. Where the markings do not tell, lanes are added on the side the
-     * step leaves by ([left]).
+     * step leaves by ([left]). Where the road has more lanes than the junction, its own markings
+     * [arrows] say which of them go on, when one way of lining them up fits best.
      */
-    private fun shift(target: List<Lane>, count: Int, left: Boolean?): Int {
-        val more = target.size - count
+    private fun shift(target: List<Lane>, arrows: List<List<String>>, left: Boolean?): Int {
+        val more = target.size - arrows.size
+        if (more < 0 && arrows.distinct().size > 1) {
+            val fits = (more..0).map { s -> target.indices.count { ways(arrows[it - s]) == ways(target[it].indications) } }
+            val best = fits.max()
+            if (best > 0 && fits.count { it == best } == 1) return more + fits.indexOf(best)
+        }
         val onLeft = if (more <= 0) null else turnLanes(target)?.let { (l, r) ->
             when {
                 l + r == 0 -> null
@@ -303,6 +341,10 @@ object LaneAhead {
         return onLeft ?: if (left == true) more else 0
     }
 
+    /** The ways a lane leads, by its arrows; an unmarked one goes straight on. */
+    private fun ways(arrows: List<String>): Set<String> =
+        arrows.map { a -> if ("left" in a) "left" else if ("right" in a) "right" else "straight" }.toSet().ifEmpty { setOf("straight") }
+
     /**
      * The states of the [arrows] lanes under the car, [toM] before a junction whose lanes are
      * [target]. The two rows are lined up on the side where no lanes are added ([shift]). A lane lined up with a usable lane is
@@ -312,7 +354,7 @@ object LaneAhead {
      */
     internal fun statesFor(arrows: List<List<String>>, target: List<Lane>, left: Boolean?, toM: Double, okMin: Double): Row {
         val c = arrows.size
-        val shift = shift(target, c, left)
+        val shift = shift(target, arrows, left)
         val use = BooleanArray(c) { j -> target.getOrNull(j + shift)?.valid == true }
         if (use.none { it } && c > 0) {
             val edge = when (left) {
@@ -342,6 +384,23 @@ object LaneAhead {
 class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList(), val roads: List<RoadStretch> = emptyList(), val crossings: List<Crossing> = emptyList()) {
     /** The crossing with every street's lanes known that the route turns at near [m], null for none. */
     fun crossingAt(m: Double): Crossing? = crossings.filter { kotlin.math.abs(it.atM - m) <= CROSSING_M }.minByOrNull { kotlin.math.abs(it.atM - m) }
+
+    /**
+     * This profile without the few meters where a road joins and the map has the lanes of both side
+     * by side, before they are the lanes the road goes on with: those run from the merge.
+     */
+    val settled: LaneProfile by lazy {
+        val out = ArrayList<Stretch>()
+        for ((i, s) in stretches.withIndex()) {
+            val before = stretches.getOrNull(i - 1)
+            val next = stretches.getOrNull(i + 1)
+            val gore = before != null && next != null && s.toM - s.fromM <= GORE_M && next.fromM - s.toM < 1 && s.fromM - before.toM < 1 &&
+                s.count > next.count && next.count > before.count && sideRoads.any { it.joins && it.atM in s.fromM - GORE_M..s.toM }
+            if (gore) continue
+            out += if (before != null && out.lastOrNull()?.toM != before.toM) s.copy(fromM = before.fromM) else s
+        }
+        if (out.size == stretches.size) this else LaneProfile(out, sideRoads, roads, crossings)
+    }
 
     /** A motorway, or a trunk road as fast as one; another fast road; any other. */
     enum class Road { MOTORWAY, FAST, OTHER }
@@ -405,6 +464,8 @@ class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = 
         /** A step can sit this far from the corner its crossing has on the line. */
         const val CROSSING_M = 25.0
         const val MOTORWAY_ON_M = 300.0
+        /** The lanes of two roads side by side where they join, before the road goes on, are this short. */
+        const val GORE_M = 45.0
     }
 
     /** Lanes in a row from the [side] edge whose every arrow points that way. */

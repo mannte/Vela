@@ -430,6 +430,8 @@ Each says what a check would look at. Take one off the list when it has been see
 - The whole crossing before a turn (SPEC 10.2, Whole crossings, dial `lanesCrossings`): unit tests and
   crossings of a downloaded region drawn at the desk. Not yet seen on a real drive, or where
   traffic drives on the left.
+- A ramp's lanes running on into the road it joins (SPEC 10.2, Merges, dial `lanesMerges`): unit tests
+  and a simulated drive. Not yet seen on a real drive, or where the road joins on the right.
 - The camera showing the destination over the last 700 m with Zoom to the next turn off (SPEC 4.7,
   dial `arriveFrameM`): a simulated drive on the phone. Not yet seen on the car screen.
 - A faster route in green on the drive's map, with its lanes and the time it saves (SPEC 10.2,

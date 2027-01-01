@@ -11310,7 +11310,9 @@ real turns to the card (below).
   for turning one way only at one edge, the rows line up on the other, and with them at both edges
   and as many as were added, between them. So on "straight, straight, right, right" a road of two
   lanes leads to the two straight ones, for a fork to the left too. Otherwise they line up on the
-  side away from the turn. Lanes at an edge marked for a turn only that are gone again
+  side away from the turn. Where the road has more lanes than the junction, its own arrows say which
+  go on, when one way of lining them up fits best: "none, straight, straight and right" before a
+  junction of "straight, straight and right" loses its left lane. Lanes at an edge marked for a turn only that are gone again
   more than 60 m before the junction belong to an earlier exit (`LaneProfile.leavingBefore`): they are AWAY and
   left out of the lining up. When no lane lines up (the exit lane has not begun), the lane
   at the turn's side is USE, the one the exit lane opens from. OK (dashed outline): one lane
@@ -11366,6 +11368,14 @@ real turns to the card (below).
   on from them along its real line, fading out from 100 m to 220 m. So an exit lane opens beside
   the road and bends away. The lane line between lanes that part is a thick block marking over the
   last 300 m.
+- Merges (dial `lanesMerges`): on a ramp, a road that still joins on the side away from the next
+  junction brings its lanes in on that side. The ramp's lanes are then the outer ones of the road
+  after the merge, read 45 m past it (`LaneAhead.merged`), so the two right lanes of a ramp of three
+  are lanes 4 and 5 of the road, and the blue runs on through the merge in its place. While a road
+  with as many lanes as the ramp, or more, is still further off than `lanesMergeM` (250 m), there is
+  no advice: the map stays plain and the card shows no lanes. From there on the joining road is drawn
+  beside the ramp, as any side road. A stretch of at most 45 m where the map counts both roads side by
+  side is left out (`LaneProfile.settled`).
 - It runs from junction to junction (`LaneBand.nodes`), each stretch with the lanes of the junction
   it leads to. The road behind the last split keeps that split's lanes and its side road: lined up
   with the next junction's, the blue jumped to other lanes there and the old road crossed the ramp.
@@ -11398,6 +11408,9 @@ real turns to the card (below).
     the route turns to. It keeps to them for 30 m, and then moves over for a decision that follows
     within `lanesNowCityM` and is drawn too. Otherwise the lanes end 150 m past the crossing, or 15 m
     before a next turn that has none to show.
+  - The lanes at the stop line are the map's, down to the last 45 m when they are as many as the
+    crossing's street has. A lane that ends on the way there ends on the side that leaves the blue
+    in its place, and is gone 25 m before the corner (`LaneBand.SETTLE_M`).
 - At the split the road not taken is such a side road, and the lanes that lead to it run on along
   it; where the map has none there they fall away over 80 m (40 m). The band goes on along the line
   and then narrows onto it. Where the map stops giving a lane count before the junction, the
@@ -13306,6 +13319,8 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this count as one chain, for the lane the arrow is drawn in and the car's lane image (10.2, Lanes ahead) |
 | `lanesCrossings` | 1 | switch | remote+adb | `LaneAhead.kt` | draws the whole crossing before a turn where the map has the lanes of all its streets (10.2, Lanes ahead); 0 leaves turns to the card's arrows |
 | `lanesHeal` | 1 | switch | remote+adb | `RouteHeal.kt` | a reroute's route whose matched stretches went without lane detail is re-checked on the fast cadence and the same course with lanes replaces it (4.6, Rechecks and faster routes); 0 keeps it |
+| `lanesMergeM` | 250 (`LaneAhead.MERGE_M`) | 50 to 2000 | remote+adb | `LaneAhead.kt` | on a ramp, the lanes show from this far before the road it joins (10.2, Merges) |
+| `lanesMerges` | 1 | switch | remote+adb | `LaneAhead.kt` | lines a ramp's lanes up with the road it joins (10.2, Merges); 0 lines them up with the next junction only |
 | `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the map's lane band and the car's lane image show the lanes of the road under the car, and the phone's turn card the junction's in one row (10.2, Lanes ahead); 0 shows the junction's lanes near the turn only |
 | `lanesNowCityM` | 300 (`LaneAhead.CITY_M`) | 50 to 1500 | remote+adb | `LaneAhead.kt` | how far before a city junction its lanes show |
 | `lanesNowFreewayM` | 2000 (`LaneAhead.FREEWAY_M`) | 300 to 5000 | remote+adb | `LaneAhead.kt` | how far before a freeway junction its lanes show, at the least |
