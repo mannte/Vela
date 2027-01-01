@@ -97,12 +97,11 @@ object LaneImage {
         return bmp
     }
 
-    /** Car lanes and an image for the junction ahead ([app.vela.core.nav.LaneAhead], SPEC 10.2, Lanes
+    /** Car lanes and an image for the junction ahead ([app.vela.core.nav.LanesShown], SPEC 10.2, Lanes
      *  ahead), as on the phone's card: each lane a cell, the lanes to use filled blue with white
      *  arrows, the rest gray. The map draws the road under the car. A lane's directions are
      *  recommended when it is one to use. */
-    fun buildNow(advice: app.vela.core.nav.LaneAhead.Advice): Pair<List<Lane>, CarIcon>? {
-        val row = advice.junction
+    fun buildNow(row: app.vela.core.nav.LaneAhead.Row): Pair<List<Lane>, CarIcon>? {
         if (row.size == 0) return null
         val lanes = row.arrows.mapIndexed { i, ind ->
             val use = row.states[i] == app.vela.core.nav.LaneAhead.State.USE

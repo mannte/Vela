@@ -33,15 +33,15 @@ internal class CarLaneBand {
     private var bucket = -1
     private var profile: LaneProfile? = null
 
-    /** Brings the band up to the drive [s] at [speedMps]. It is worked out again every
+    /** Brings the band up to the drive [s]. It is worked out again every
      *  [LaneGuide.BAND_EVERY_M] of travel, at a new step, on a new route and when the profile arrives. */
-    fun update(s: NavSession.State, speedMps: Double, mode: TravelMode, on: Boolean) {
+    fun update(s: NavSession.State, mode: TravelMode, on: Boolean) {
         val r = s.route
         if (!on || !s.navigating || s.nav.offRoute || r == null || r.polyline.size < 2 || mode != TravelMode.DRIVE) { clear(); return }
         val dials = LaneAhead.Dials.current()
         val p = LaneGuide.profileFor(r)
         val toM = s.nav.distanceToNextManeuver
-        val advice = LaneAhead.advise(r.maneuvers, s.nav.stepIndex, toM, speedMps, p, s.nav.traveledM, dials)
+        val advice = LaneAhead.advise(r.maneuvers, s.nav.stepIndex, toM, p, s.nav.traveledM, dials)
         val past = advice == null && LaneBand.passing(r.maneuvers, s.nav.stepIndex, s.nav.traveledM, toM, p, dials)
         if (advice == null && !past) { clear(); return }
         zoomStep = if (past) 0.0 else LaneAhead.zoomStep(toM, dials)
@@ -50,7 +50,7 @@ internal class CarLaneBand {
         if (r !== route || cum == null) cum = RouteProjection.cumulative(r.polyline)
         route = r; step = s.nav.stepIndex; passing = past; bucket = b; profile = p
         tiltDeg = app.vela.ui.AppTune.value("lanesBandTilt", LaneGuide.BAND_TILT_DEG).coerceIn(0.0, 60.0)
-        drawing = LaneBand.draw(r.polyline, cum!!, r.maneuvers, step, s.nav.traveledM, toM, speedMps, p, dials)
+        drawing = LaneBand.draw(r.polyline, cum!!, r.maneuvers, step, s.nav.traveledM, toM, p, dials)
         if (drawing == null) zoomStep = 0.0
     }
 

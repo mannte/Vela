@@ -11296,18 +11296,26 @@ or last chip scrolls the row all the way to that end.
 The lanes a junction gives (`Maneuver.lanes`) are the lanes just before it. Shown early, an exit
 lane that begins near the exit reads as a turn, and a driver leaves too soon. So while the next
 step has a lane decision (two or more lanes, some usable and some not, `LaneAhead.decides`), the
-map draws the lanes of the road under the car (`LaneAhead.advise`, `LaneBand`), and the phone's
-card shows one row, the lanes at the junction (`Advice.junction`, `LaneNowStrip`). Until the drawing
-starts, the step's lanes and Google's lane words stay off the card. Dial `lanesNow` (on)
-turns all of it off and brings back the card's own rule for the junction's lanes. The map leaves
+map draws the lanes of the road under the car (`LaneAhead.advise`, `LaneBand`), and the card, on
+the phone and in the car, shows one row, the lanes at the first junction ahead (`LanesShown.row`,
+`LaneCard`, `LaneNowStrip`). Further off than the show distance, the step's lanes and Google's lane
+words stay off the card. Dial `lanesNow` (on) turns all of it off and brings back the card's own rule for the junction's lanes. The map leaves
 real turns to the card (below).
 
-- When: `lanesNowCityM` (300 m) before a city junction; before a freeway one (a ramp, fork, keep
-  or merge on a fast road, or the car at 19.4 m/s or more) `lanesNowFreewayM` (2,000 m) or `lanesNowFreewayS`
-  (60 s) of travel, whichever is further. The road 60 m before the junction tells
+- When: `lanesNowCityM` (500 m) before a city junction, and `lanesNowFreewayM` (2,000 m) before a
+  freeway one (a ramp, fork, keep or merge on a fast road). The car's speed has no part in it: with a
+  show distance in seconds the lanes came and went as the car sped up and slowed down. The road 60 m before the junction tells
   (`LaneAhead.freewayJunction`, `LaneProfiles.road`): a motorway, a trunk road of 80 km/h or more or
   with no limit on the map, or a primary road of 80 km/h or more is fast. A street that forks has the same steps and is a
   city junction. With the road not known, the step alone decides.
+- The card's row is the first junction ahead where some lanes go the route's way and some do not,
+  whether the route takes it or goes straight past (`LanesShown`, dial `lanesPasses`). A junction
+  gone past has no step: its lanes come from `Route.passLanes`, where the router gave them. With
+  only the step's lanes, two right lanes lit for an exit a mile on read as the two that leave first.
+  The two sides of a divided crossing (60 m) are one junction, and points that belong to a step's
+  own junction are left out. Where the step follows the junction gone past with no room left to
+  change lanes (`lanesOkMinFreewayM`, `lanesOkMinCityM`), only the lanes that lead to both are lit.
+  The row does not depend on the map's lane counts.
 - `Advice.now` is the road under the car, for the map and the car's lane image: its lane count, and its `turn:lanes` arrows where the map
   has them, else every lane straight. A lane only has a turn arrow once it really turns.
 - Each lane has a state. USE (filled blue, white arrows): it lines up with a usable lane of the
@@ -11319,7 +11327,9 @@ real turns to the card (below).
   go on, when one way of lining them up fits best: "none, straight, straight and right" before a
   junction of "straight, straight and right" loses its left lane. Lanes at an edge marked for a turn only that are gone again
   more than 60 m before the junction belong to an earlier exit (`LaneProfile.leavingBefore`): they are AWAY and
-  left out of the lining up. When no lane lines up (the exit lane has not begun), the lane
+  left out of the lining up. So is a lane that joins at an edge and ends or leaves again before the
+  junction, by the lane counts on the way: one that goes counts only where a road leaves there, the
+  markings say so, or a road brought it in within 1,000 m before. When no lane lines up (the exit lane has not begun), the lane
   at the turn's side is USE, the one the exit lane opens from. OK (dashed outline): one lane
   change from a USE lane, while more than `lanesOkMinFreewayM` (800 m) or `lanesOkMinCityM`
   (100 m) remain. AWAY (gray): the rest.
@@ -11334,9 +11344,11 @@ real turns to the card (below).
   by a later one never writes over it. One or two lookups in a row that find no road, between two of the same lanes,
   are bridged. Where the map gives no lane count at the car (untagged, a two-way road with one count for both ways, no covering file)
   there is no advice and no drawing, since a guessed row can send a driver to a lane that is not there.
-  The card then shows the junction's own lanes as at any other turn (`TurnCard.lanesShown`), when the
-  route's step has them. The point where the advice would begin decides for the whole approach
-  (`LaneAhead.owns`), so the card does not change back and forth.
+  The map draws lanes only where they are known from the car all the way to the junction, on a run of
+  at least `lanesKnownM` (150 m) that reaches it or from the route's start (`LaneProfile.knownTo`):
+  lanes that show for a moment between two gaps, or stop on the way, say less than none. A piece of
+  at most 60 m without a count, as in the middle of a crossing, is read as the road after it
+  (`LaneProfile.settled`). The card shows its row either way.
 - The card's row has no dashed lanes, no text and no second row: cells 36 dp wide (30 dp on a short
   screen), smaller when the junction has more lanes than fit. Decisions within `lanesChainM`
   (1,000 m) after this one are in `Advice.stages`, for the lane the arrow is drawn in.
@@ -11385,7 +11397,7 @@ real turns to the card (below).
   it leads to. The road behind the last split keeps that split's lanes and its side road: lined up
   with the next junction's, the blue jumped to other lanes there and the old road crossed the ramp.
   A decision whose lanes show as soon as that junction is passed (`lanesNowFreewayM` of it for a
-  freeway one, `lanesNowCityM` in a city) is drawn in the same drawing once the junction is within
+  freeway one, `lanesNowCityM` in a city), and are known that far, is drawn in the same drawing once the junction is within
   1,000 m, so a ramp that forks keeps its lanes from the one split to the next. Just
   past a junction with nothing near ahead the drawing stays until 150 m past it
   (`LaneBand.passing`), with the camera back at its own zoom: a step ends where the map splits the
@@ -11418,8 +11430,7 @@ real turns to the card (below).
     in its place, and is gone 25 m before the corner (`LaneBand.SETTLE_M`).
 - At the split the road not taken is such a side road, and the lanes that lead to it run on along
   it; where the map has none there they fall away over 80 m (40 m). The band goes on along the line
-  and then narrows onto it. Where the map stops giving a lane count before the junction, the
-  drawing stops there, narrowing over its last 70 m.
+  and then narrows onto it.
 - A faster route (4.6) shows on the map in green (`LaneAlternative`, `FasterRouteLayer`, dial
   `fasterOnMap`): its line from the junction where it leaves the route driven until it is back, and
   a label 120 m along it with a minus sign and the time it saves. Near that junction the lanes that lead onto it and
@@ -11439,7 +11450,7 @@ real turns to the card (below).
   Zoom to the next turn and a pinched zoom still win. A wider lens would show more of the road at
   this tilt, but MapLibre Android 13.6.1 drops `CameraPosition.fov`: `NativeMapView.jumpTo` and
   `easeTo` do not take it.
-- Android Auto: the card's lane image is the same row (`LaneImage.buildNow`, `CarLaneCard`), a
+- Android Auto: the card's lane image is the same row (`LaneImage.buildNow`, `ManeuverMapper.lanesShown`), a
   lane's directions recommended when it is USE. Both show the junction's lanes only. The car map
   draws the same band (`CarLaneBand`, worked out by the car itself, since the phone's screen can be
   closed), with the same tilt and zoom steps and never closer than `CarFraming.BAND_ZOOM_MIN`
@@ -13324,14 +13335,15 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this count as one chain, for the lane the arrow is drawn in and the car's lane image (10.2, Lanes ahead) |
 | `lanesCrossings` | 1 | switch | remote+adb | `LaneAhead.kt` | draws the whole crossing before a turn where the map has the lanes of all its streets (10.2, Lanes ahead); 0 leaves turns to the card's arrows |
 | `lanesHeal` | 1 | switch | remote+adb | `RouteHeal.kt` | a reroute's route whose matched stretches went without lane detail is re-checked on the fast cadence and the same course with lanes replaces it (4.6, Rechecks and faster routes); 0 keeps it |
+| `lanesKnownM` | 150 (`LaneAhead.KNOWN_M`) | 0 to 1000 | remote+adb | `LaneAhead.kt` | the map draws the lanes only where it knows them for at least this far up to the junction (10.2, Lanes ahead) |
 | `lanesMergeM` | 250 (`LaneAhead.MERGE_M`) | 50 to 2000 | remote+adb | `LaneAhead.kt` | on a ramp, the lanes show from this far before the road it joins (10.2, Merges) |
 | `lanesMerges` | 1 | switch | remote+adb | `LaneAhead.kt` | lines a ramp's lanes up with the road it joins (10.2, Merges); 0 lines them up with the next junction only |
-| `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the map's lane band and the car's lane image show the lanes of the road under the car, and the phone's turn card the junction's in one row (10.2, Lanes ahead); 0 shows the junction's lanes near the turn only |
-| `lanesNowCityM` | 300 (`LaneAhead.CITY_M`) | 50 to 1500 | remote+adb | `LaneAhead.kt` | how far before a city junction its lanes show |
-| `lanesNowFreewayM` | 2000 (`LaneAhead.FREEWAY_M`) | 300 to 5000 | remote+adb | `LaneAhead.kt` | how far before a freeway junction its lanes show, at the least |
-| `lanesNowFreewayS` | 60 (`LaneAhead.FREEWAY_S`) | 10 to 180 | remote+adb | `LaneAhead.kt` | and in seconds of travel, when that is further |
+| `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the map's lane band and the car's lane image show the lanes of the road under the car, and the turn card the next junction's in one row (10.2, Lanes ahead); 0 shows the junction's lanes near the turn only |
+| `lanesNowCityM` | 500 (`LaneAhead.CITY_M`) | 50 to 1500 | remote+adb | `LaneAhead.kt` | how far before a city junction its lanes show |
+| `lanesNowFreewayM` | 2000 (`LaneAhead.FREEWAY_M`) | 300 to 5000 | remote+adb | `LaneAhead.kt` | how far before a freeway junction its lanes show |
 | `lanesOkMinCityM` | 100 (`LaneAhead.OK_MIN_CITY_M`) | 20 to 500 | remote+adb | `LaneAhead.kt` | a lane one change off is fine for now until this far before a city junction |
 | `lanesOkMinFreewayM` | 800 (`LaneAhead.OK_MIN_FREEWAY_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | and before a freeway junction |
+| `lanesPasses` | 1 | switch | remote+adb | `LaneAhead.kt` | the card's lane row shows the junctions the route goes straight past too (10.2, Lanes ahead); 0 shows the next step's only |
 | `lanesSideRoads` | 1 | switch | remote+adb | `LaneAhead.kt` | the roads that leave and join near a lane decision are drawn with the lanes (10.2, Lanes ahead); 0 lets a lane that ends fall away |
 | `layerDump` | unset | text | adb-only | `MapLayerDump.kt` | each new value logs the map's layer stack once under `VelaLayers` (`scripts/map-layer-order.sh`); set before the map is created, so restart the app |
 | `letterRouteJoin` | 1 | switch | remote+adb | `NavStrings.kt` | English says a route number written as one letter, a space and the number ("E 4", "A 100") as the letter and the number (9.1); 0 says a compass letter as its word and lets an "A" read as the article |

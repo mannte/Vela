@@ -26,7 +26,7 @@ class LaneBandTest {
 
     // Four lanes, the exit lane beginning 400 m before the junction at 2,600 m.
     private val road = LaneProfile(listOf(LaneProfile.Stretch(0.0, 2200.0, 4, null), LaneProfile.Stretch(2200.0, 2600.0, 5, null)))
-    private fun draw(p: LaneProfile? = road) = LaneBand.draw(line, cum, listOf(exit), 0, 1000.0, 1600.0, 30.0, p, dials)
+    private fun draw(p: LaneProfile? = road) = LaneBand.draw(line, cum, listOf(exit), 0, 1000.0, 1600.0, p, dials)
 
     /** Meters east of the line, which runs north. */
     private fun east(p: LatLng) = (p.lng + 121.74) * 111_320.0 * Math.cos(Math.toRadians(38.55))
@@ -167,7 +167,7 @@ class LaneBandTest {
     @Test fun theAlternativesLanesAreGreenBesideTheBlue() {
         val on = exit.copy(type = ManeuverType.KEEP_LEFT, lanes = exit.lanes.map { it.copy(valid = !it.valid) })
         val alt = LaneBand.Alternative(on, off(2600.0, -3.0))
-        val d = LaneBand.draw(line, cum, listOf(exit), 0, 1000.0, 1600.0, 30.0, road, dials, alt)!!
+        val d = LaneBand.draw(line, cum, listOf(exit), 0, 1000.0, 1600.0, road, dials, alt)!!
         // Before the exit lane opens the blue lane is the fourth, and three are green.
         val g = d.green.first()
         assertEquals(-3.5 * laneM, east(g.left.first()), 0.1); assertEquals(-0.5 * laneM, east(g.right.first()), 0.1)
@@ -186,26 +186,22 @@ class LaneBandTest {
         val plan = LaneAlternative.plan(route(line, listOf(arrive)), cum, route(away, listOf(at, arrive)), 2850.0)!!
         assertNull(plan.currentStep)
         assertEquals(cum[25], plan.junctionM, 2.0)
-        val d = LaneAlternative.draw(plan, line, cum, listOf(arrive), 0, 1300.0, 2000.0, 30.0, road.let { LaneProfile(listOf(LaneProfile.Stretch(0.0, 2400.0, 4, null), LaneProfile.Stretch(2400.0, 2900.0, 5, null))) }, dials)!!
+        val d = LaneAlternative.draw(plan, line, cum, listOf(arrive), 0, 1300.0, 2000.0, road.let { LaneProfile(listOf(LaneProfile.Stretch(0.0, 2400.0, 4, null), LaneProfile.Stretch(2400.0, 2900.0, 5, null))) }, dials)!!
         val s = d.sections.last { it.atM < cum[25] - 1 }
         assertTrue(east(s.bandRight) - east(s.bandLeft) > 3.9 * laneM) // four blue
         assertTrue(d.green.isNotEmpty())
     }
 
-    @Test fun theDrawingStopsWhereTheMapHasNoLaneCount() {
+    @Test fun nothingIsDrawnWhereTheLanesStopBeforeTheJunction() {
         assertNull(draw(null))
-        val d = draw(LaneProfile(listOf(LaneProfile.Stretch(0.0, 1500.0, 4, null))))!!
-        assertTrue(d.sections.last().atM in 1450.0..1530.0)
-        // It runs out onto the line, at one lane's true width.
-        assertEquals(-LaneBand.LANE_M / 2, east(d.sections.last().left), 0.1)
-        assertEquals(LaneBand.LANE_M / 2, east(d.sections.last().right), 0.1)
+        assertNull(draw(LaneProfile(listOf(LaneProfile.Stretch(0.0, 1500.0, 4, null)))))
     }
 
     @Test fun aSharpCornerNeverRunsBackward() {
         val corner = (0..10).map { LatLng(38.55 + it * 0.0005, -121.74) } + (1..10).map { LatLng(38.555, -121.74 + it * 0.0005) }
         val c = RouteProjection.cumulative(corner)
         val turn = Maneuver(ManeuverType.TURN_RIGHT, "x", corner[10], 1000.0, 60.0, lanes = listOf(lane("straight"), lane("right", valid = true), lane("right", valid = true)))
-        val d = LaneBand.draw(corner, c, listOf(turn), 0, c[10] - 200.0, 200.0, 10.0, LaneProfile(listOf(LaneProfile.Stretch(0.0, 5000.0, 3, null))), dials.copy(atTurns = true))
+        val d = LaneBand.draw(corner, c, listOf(turn), 0, c[10] - 200.0, 200.0, LaneProfile(listOf(LaneProfile.Stretch(0.0, 5000.0, 3, null))), dials.copy(atTurns = true))
         assertNotNull(d)
         d!!.sections.zipWithNext { a, b ->
             for ((p, q) in listOf(a.left to b.left, a.right to b.right, a.bandRight to b.bandRight)) {
@@ -217,7 +213,7 @@ class LaneBandTest {
 
     @Test fun noAdviceNoBand() {
         val turn = Maneuver(ManeuverType.TURN_RIGHT, "x", line[10], 1000.0, 60.0)
-        assertNull(LaneBand.draw(line, cum, listOf(turn), 0, 500.0, 200.0, 10.0, road, dials))
+        assertNull(LaneBand.draw(line, cum, listOf(turn), 0, 500.0, 200.0, road, dials))
     }
 
     @Test fun aCrossingsTurnLanesOpenAndCloseBesideLanesThatStayPut() {
@@ -232,7 +228,7 @@ class LaneBandTest {
             LaneProfile.Stretch(2440.0, 2500.0, 2, null),
             LaneProfile.Stretch(2500.0, 2600.0, 4, t("through|through|right|right")),
         ), roads = listOf(LaneProfile.RoadStretch(0.0, 2600.0, LaneProfile.Road.OTHER)))
-        val d = LaneBand.draw(line, cum, listOf(fork), 0, 2320.0, 280.0, 12.0, p, dials)!!
+        val d = LaneBand.draw(line, cum, listOf(fork), 0, 2320.0, 280.0, p, dials)!!
         val w = LaneBand.LANE_M * LaneAhead.BAND_SCALE_CITY
         // Both lanes that go on are blue all the way, and neither moves sideways.
         d.sections.filter { it.atM < 2590.0 }.forEach {
@@ -265,7 +261,7 @@ class LaneBandTest {
         listOf(LaneProfile.SideRoad(1000.0, joins = false, right = false, lanes = 3, line = off(1000.0, -3.0)),
             LaneProfile.SideRoad(1300.0, joins = false, right = true, lanes = 1, line = off(1300.0, 3.0))),
     )
-    private fun drive(next: Int, carM: Double, toM: Double) = LaneBand.draw(line, cum, two, next, carM, toM, 22.0, ramp, dials)
+    private fun drive(next: Int, carM: Double, toM: Double) = LaneBand.draw(line, cum, two, next, carM, toM, ramp, dials)
 
     @Test fun theRoadBehindASplitKeepsThatSplitsLanes() {
         val before = drive(0, 990.0, 10.0)!!
@@ -287,7 +283,7 @@ class LaneBandTest {
     @Test fun theDrawingRunsOnToTheNextExitOnceTheFirstIsNear() {
         // The exit at 2,600 m shows as soon as the fork at 1,300 m is passed, so it is drawn on to it.
         val far = listOf(two[0], two[1].copy(distanceMeters = 1300.0), two[2])
-        fun end(next: Int, carM: Double, toM: Double) = LaneBand.draw(line, cum, far, next, carM, toM, 22.0, ramp, dials)!!.sections.last().atM
+        fun end(next: Int, carM: Double, toM: Double) = LaneBand.draw(line, cum, far, next, carM, toM, ramp, dials)!!.sections.last().atM
         assertEquals(2600.0 + LaneBand.PAST_M, end(1, 1100.0, 200.0), 1.0)
         // Not while the first one is still farther off than the screen shows.
         assertEquals(1300.0 + LaneBand.PAST_M, end(1, 250.0, 1050.0), 1.0)
@@ -304,9 +300,9 @@ class LaneBandTest {
 
     @Test fun aRealTurnHasNoLanesOnTheMap() {
         val turn = exit.copy(type = ManeuverType.TURN_RIGHT)
-        assertNotNull(LaneAhead.advise(listOf(turn), 0, 200.0, 12.0, road, 2400.0, dials)) // the card has its arrows
-        assertNull(LaneBand.draw(line, cum, listOf(turn), 0, 2400.0, 200.0, 12.0, road, dials))
-        assertNull(LaneBand.draw(line, cum, listOf(turn.copy(distanceMeters = 500.0), exit), 1, 2650.0, 450.0, 12.0, null, dials))
+        assertNotNull(LaneAhead.advise(listOf(turn), 0, 200.0, road, 2400.0, dials)) // the card has its arrows
+        assertNull(LaneBand.draw(line, cum, listOf(turn), 0, 2400.0, 200.0, road, dials))
+        assertNull(LaneBand.draw(line, cum, listOf(turn.copy(distanceMeters = 500.0), exit), 1, 2650.0, 450.0, null, dials))
         assertTrue(!LaneBand.passing(listOf(turn.copy(distanceMeters = 500.0), exit), 1, 2650.0, 450.0, road, dials))
     }
 
@@ -314,7 +310,7 @@ class LaneBandTest {
         val corner = (0..10).map { LatLng(38.55 + it * 0.0005, -121.74) } + (1..10).map { LatLng(38.555, -121.74 - it * 0.0005) }
         val c = RouteProjection.cumulative(corner)
         val turn = Maneuver(ManeuverType.TURN_LEFT, "x", corner[10], 1000.0, 60.0, lanes = listOf(lane("left", valid = true), lane("straight")))
-        val d = LaneBand.draw(corner, c, listOf(turn), 0, c[10] - 200.0, 200.0, 10.0, LaneProfile(listOf(LaneProfile.Stretch(0.0, 5000.0, 2, null))), dials.copy(atTurns = true))!!
+        val d = LaneBand.draw(corner, c, listOf(turn), 0, c[10] - 200.0, 200.0, LaneProfile(listOf(LaneProfile.Stretch(0.0, 5000.0, 2, null))), dials.copy(atTurns = true))!!
         d.sections.filter { it.atM > c[10] + 1 }.forEach { assertEquals(it.bandRight, it.right); assertEquals(it.bandLeft, it.left) }
         assertTrue(d.sections.filter { it.atM < c[10] - 1 }.all { it.right != it.bandRight })
     }
@@ -329,7 +325,7 @@ class LaneBandTest {
         ManeuverType.RAMP_RIGHT, "x", line[28], 100.0, 5.0,
         lanes = listOf(lane("straight"), lane("straight"), lane("straight"), lane("slight right", valid = true), lane("slight right", valid = true)),
     )
-    private fun ramp(carM: Double, dials: LaneAhead.Dials = this.dials) = LaneBand.draw(line, cum, listOf(exitOfTwo), 0, carM, 3200.0 - carM, 30.0, merge, dials)
+    private fun ramp(carM: Double, dials: LaneAhead.Dials = this.dials) = LaneBand.draw(line, cum, listOf(exitOfTwo), 0, carM, 3200.0 - carM, merge, dials)
 
     @Test fun theLanesOfARampRunOnIntoTheRoadItJoinsWithoutABend() {
         val d = ramp(1700.0)!!

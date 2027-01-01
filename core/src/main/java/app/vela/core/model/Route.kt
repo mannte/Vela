@@ -112,8 +112,8 @@ data class Diverge(val at: LatLng, val left: Boolean, val freeway: Boolean = tru
 /** The lanes at a junction a step of the open router passes straight through (OSRM's
  *  `intersections[1..]`), where some go the route's way and some do not: the junction's point
  *  ([at]) and its [lanes], valid where they go the route's way. Read by
- *  `RouteGeometry.parseOsrmRoute`, for the lanes of a keep of Google's put in there
- *  (`GoogleKeepFill`). */
+ *  `RouteGeometry.parseOsrmRoute`, for the turn card's lanes at a junction gone past
+ *  (`LanesShown`) and the lanes of a keep of Google's put in there (`GoogleKeepFill`). */
 data class PassLanes(val at: LatLng, val lanes: List<Lane>)
 
 /** One of Google's steps: its point ([at]), the street it goes onto ([road], as Google writes it,

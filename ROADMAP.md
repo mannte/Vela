@@ -427,6 +427,8 @@ Each says what a check would look at. Take one off the list when it has been see
   drive: a freeway exit with a downloaded region (the exit lane appears where it begins), an exit
   then a keep on the ramp, and whether the drawn road, wider than the real one, reads
   well beside a parallel road.
+- The card's lanes at an exit or crossing the route goes straight past (SPEC 10.2, Lanes ahead, dial
+  `lanesPasses`): unit tests and recorded drives replayed at the desk. Not yet seen on a real drive.
 - The whole crossing before a turn (SPEC 10.2, Whole crossings, dial `lanesCrossings`): unit tests and
   crossings of a downloaded region drawn at the desk. Not yet seen on a real drive, or where
   traffic drives on the left.

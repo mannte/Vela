@@ -35,7 +35,7 @@ class CrossingsTest {
     private val stretches = listOf(LaneProfile.Stretch(0.0, corner, 3, null), LaneProfile.Stretch(corner, second, 2, null), LaneProfile.Stretch(second, second + 200, 1, null))
     private val dials = LaneAhead.Dials()
     private fun draw(crossings: List<Crossing>, steps: List<Maneuver> = listOf(turn), dials: LaneAhead.Dials = this.dials) =
-        LaneBand.draw(line, cum, steps, 0, corner - 150, 150.0, 10.0, LaneProfile(stretches, crossings = crossings), dials)
+        LaneBand.draw(line, cum, steps, 0, corner - 150, 150.0, LaneProfile(stretches, crossings = crossings), dials)
     private val w = LaneBand.LANE_M * LaneAhead.BAND_SCALE_CITY
 
     @Test fun theLanesOfAStreetComeFromItsTags() {
@@ -129,9 +129,9 @@ class CrossingsTest {
             p(-200.0, 0.0), line, cum, at, false,
         )!!
         val road = LaneProfile(listOf(LaneProfile.Stretch(at - 200, at - 30, 3, listOf(listOf("none")) + both), LaneProfile.Stretch(at - 30, at, 2, both), LaneProfile.Stretch(at, at + 200, 2, null)), crossings = listOf(x))
-        val a = LaneAhead.advise(listOf(card), 0, 100.0, 10.0, road, at - 100, dials)!!
+        val a = LaneAhead.advise(listOf(card), 0, 100.0, road, at - 100, dials)!!
         assertEquals(2..2, a.band)
-        val d = LaneBand.draw(line, cum, listOf(card), 0, at - 100, 100.0, 10.0, road, dials)!!
+        val d = LaneBand.draw(line, cum, listOf(card), 0, at - 100, 100.0, road, dials)!!
         // West along y = 0: right is north. The blue is the right lane all the way.
         for (q in d.sections.filter { it.atM in at - 100..at - 21 }) {
             assertEquals(0.5 * w, y(q.right), 0.1)

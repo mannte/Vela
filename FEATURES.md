@@ -211,11 +211,13 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   drivers do ("I two eighty", "US one oh one").
 - Lane guidance for the road you are on now: near a lane decision the map paints the lanes of the
   road ahead with a blue band over the ones to use, so no one leaves an exit early, and the turn
-  card shows the lanes at the junction. The camera stands back so the split is in view early. An
+  card shows the lanes at the next junction, also one you drive straight past. They show from 2 km
+  before a freeway junction and 500 m before any other. The camera stands back so the split is in view early. An
   exit lane opens beside the road and bends away at its exit, as it does outside. A faster route shows in green, with the
   lanes that lead onto it and the time it saves. The arrow
   rides in the lane that suits the turn after it. Lane counts come from a downloaded region; where
-  the map has none, the map draws no lanes and the turn card shows the junction's own.
+  the map lacks them for part of the way to the junction, the map draws no lanes and the turn card
+  still shows the junction's own.
 - On a ramp, the lanes show once the road it joins is alongside, and your blue lanes run on into that
   road's lanes for the next exit.
 - Before a turn, the whole crossing where the map has the lanes of all its streets: every street with

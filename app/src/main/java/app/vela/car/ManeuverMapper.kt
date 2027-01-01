@@ -132,8 +132,8 @@ object ManeuverMapper {
      *  ([app.vela.core.nav.TurnCard.laneShowM]). */
     fun carStep(
         m: VelaManeuver, lanes: Boolean = true, variants: Boolean = true, narrow: Boolean = false,
-        // The lane advice (LaneAhead, SPEC 10.2, Lanes ahead), drawn in place of [m]'s own lanes.
-        laneAdvice: app.vela.core.nav.LaneAhead.Advice? = null,
+        // The lanes at the next junction on the route (LanesShown, SPEC 10.2, Lanes ahead), drawn in place of [m]'s own.
+        laneAdvice: app.vela.core.nav.LaneAhead.Row? = null,
     ): Step {
         val short = app.vela.core.util.RoadNameShort
         val texts = cueTexts(m).forMap(narrow)
@@ -199,11 +199,11 @@ object ManeuverMapper {
     fun routingInfo(
         next: VelaManeuver?, then: VelaManeuver?, distanceToNext: Double, imperial: Boolean, variants: Boolean = true,
         narrow: Boolean = false, thenGapM: Double = next?.distanceMeters ?: 0.0, laneShow: Double = app.vela.ui.nav.LANE_SHOW_M,
-        lanes: CarLaneCard = CarLaneCard.NONE,
+        lanes: app.vela.ui.nav.LaneCard = app.vela.ui.nav.LaneCard.NONE,
     ): RoutingInfo {
         val b = RoutingInfo.Builder()
         if (next == null) return b.setLoading(true).build()
-        b.setCurrentStep(carStep(next, lanes = lanes.shown(distanceToNext, laneShow), variants = variants, narrow = narrow, laneAdvice = lanes.advice), carDistance(distanceToNext, imperial))
+        b.setCurrentStep(carStep(next, lanes = lanesShown(lanes, distanceToNext, laneShow), variants = variants, narrow = narrow, laneAdvice = lanes.row), carDistance(distanceToNext, imperial))
         if (then != null && thenShown(thenGapM, distanceToNext, laneShow)) runCatching { b.setNextStep(carStep(then, variants = variants, narrow = narrow)) }
         return b.build()
     }
@@ -240,6 +240,11 @@ object ManeuverMapper {
      *  Google's car card's: a turn miles after the next one is not a "then". */
     internal fun thenShown(gapM: Double, distanceToNext: Double, laneShow: Double = app.vela.ui.nav.LANE_SHOW_M): Boolean =
         app.vela.core.nav.TurnCard.carThenShown(gapM, distanceToNext, laneShow)
+
+    /** Whether the car's card shows lanes: the row it has, else the step's own within [laneShow]
+     *  unless the row is still to come ([app.vela.ui.nav.LaneCard.held]). */
+    fun lanesShown(lanes: app.vela.ui.nav.LaneCard, distanceToNext: Double, laneShow: Double): Boolean =
+        lanes.row != null || (!lanes.held && distanceToNext <= laneShow)
 
     /** The turn card's color: Google's car card is #006D6F on the Desktop Head Unit, and the host
      *  draws an app's card color about 20% darker, so this is that teal lifted to land on it. The
@@ -286,26 +291,4 @@ object ManeuverMapper {
         app.vela.core.model.TrafficGrade.LIGHT -> CarColor.GREEN
     }
 
-}
-
-/** The car card's lanes (SPEC 10.2, Lanes ahead): [advice] for the junction ahead, and [held]
- *  when the next step has a lane decision the advice owns, so its own lanes never show early. */
-class CarLaneCard(val advice: app.vela.core.nav.LaneAhead.Advice?, val held: Boolean) {
-    fun shown(distanceToNext: Double, laneShow: Double): Boolean = advice != null || (!held && distanceToNext <= laneShow)
-
-    companion object {
-        val NONE = CarLaneCard(null, false)
-
-        /** The lanes for the car's card while the drive is [nextIdx] steps in, [toNextM] before it. */
-        fun of(route: app.vela.core.model.Route, nextIdx: Int, toNextM: Double, speedMps: Double?, traveledM: Double): CarLaneCard {
-            val dials = app.vela.core.nav.LaneAhead.Dials.current()
-            if (!dials.on) return NONE
-            val steps = route.maneuvers
-            if (steps.getOrNull(nextIdx)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) != true) return NONE
-            val profile = app.vela.ui.nav.LaneGuide.profileFor(route)
-            val held = app.vela.ui.nav.LaneGuide.reading(route) ||
-                app.vela.core.nav.LaneAhead.owns(steps, nextIdx, toNextM, speedMps, profile, traveledM, dials)
-            return CarLaneCard(app.vela.core.nav.LaneAhead.advise(steps, nextIdx, toNextM, speedMps, profile, traveledM, dials), held)
-        }
-    }
 }

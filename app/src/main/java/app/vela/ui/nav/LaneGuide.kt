@@ -54,8 +54,12 @@ object LaneGuide {
     /** The profile for [route], when it has been read for that very route. */
     fun profileFor(route: Route?): LaneProfile? = profile.value?.takeIf { route != null && it.first === route }?.second
 
-    /** Whether [route]'s lanes are still being read. */
-    fun reading(route: Route?): Boolean = profile.value?.first !== route
+    /** The junctions [route] goes straight past ([app.vela.core.nav.LanesShown.passes]), worked out once per route. */
+    fun passes(route: Route): List<app.vela.core.nav.LanesShown.Pass> {
+        passed?.takeIf { it.first === route }?.let { return it.second }
+        return app.vela.core.nav.LanesShown.passes(route, app.vela.core.nav.RouteProjection.cumulative(route.polyline)).also { passed = route to it }
+    }
+    @Volatile private var passed: Pair<Route, List<app.vela.core.nav.LanesShown.Pass>>? = null
 
     /** The road under a car on its route, from the profile: a lookup by place alone can take a street
      *  over a tunnel. Null off the route, or where the profile does not say. */
@@ -138,10 +142,20 @@ internal class LaneProfileReads {
     }
 }
 
-/** The lane advice for the turn card: [advice] to draw, and [held] when the next step has a lane
- *  decision the advice owns (`LaneAhead.owns`), so the junction's own lanes and lane words stay off
- *  the card even before the advice shows. */
-class LaneCard(val advice: app.vela.core.nav.LaneAhead.Advice?, val held: Boolean)
+/** The turn card's lanes: [row] to draw ([app.vela.core.nav.LanesShown]), and [held] when that row is
+ *  the one to say, so the step's own lanes and lane words stay off the card even before it shows. */
+class LaneCard(val row: app.vela.core.nav.LaneAhead.Row?, val held: Boolean) {
+    companion object {
+        val NONE = LaneCard(null, false)
+
+        /** For a drive on [route], [toNextM] before step [next]: the phone's card and the car's. */
+        fun of(route: Route, next: Int, toNextM: Double, traveledM: Double, dials: app.vela.core.nav.LaneAhead.Dials = app.vela.core.nav.LaneAhead.Dials.current()): LaneCard {
+            if (!dials.on) return NONE
+            val row = app.vela.core.nav.LanesShown.row(route.maneuvers, next, toNextM, traveledM, LaneGuide.passes(route), LaneGuide.profileFor(route), dials)
+            return LaneCard(row, row != null || route.maneuvers.getOrNull(next)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) == true)
+        }
+    }
+}
 
 @androidx.compose.runtime.Composable
 internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.ui.map.MapViewModel, enabled: Boolean): LaneCard {
@@ -172,14 +186,12 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     androidx.compose.runtime.SideEffect { LaneGuide.setFaster(look) }
     if (!enabled || steps == null || cum == null || !dials.on || state.nav.offRoute) {
         androidx.compose.runtime.SideEffect { LaneGuide.setBand(null) }
-        return LaneCard(null, false)
+        return LaneCard.NONE
     }
     val next = state.nav.stepIndex
     val profile = prof?.takeIf { it.first === route }?.second
-    val held = steps.getOrNull(next)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) == true && (prof?.first !== route ||
-        app.vela.core.nav.LaneAhead.owns(steps, next, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, state.nav.traveledM, dials))
     val advice = app.vela.core.nav.LaneAhead.advise(
-        steps, next, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, state.nav.traveledM, dials,
+        steps, next, state.nav.distanceToNextManeuver, profile, state.nav.traveledM, dials,
     )
     // The band is worked out again every BAND_EVERY_M of travel, at a new step and when the profile
     // arrives: a source update re-lays the layer, so never per fix.
@@ -190,15 +202,15 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     val band = androidx.compose.runtime.remember(route, next, bucket, profile, advice != null, passing, plan) {
         plan?.let {
             app.vela.core.nav.LaneAlternative.draw(
-                it, route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
+                it, route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, profile, dials,
             )
         } ?: if (advice == null && !passing) null
         else app.vela.core.nav.LaneBand.draw(
-            route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
+            route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, profile, dials,
         )
     }
     androidx.compose.runtime.SideEffect { LaneGuide.setBand(band, if (passing) 0.0 else app.vela.core.nav.LaneAhead.zoomStep(state.nav.distanceToNextManeuver, dials)) }
-    return LaneCard(advice, held)
+    return LaneCard.of(route!!, next, state.nav.distanceToNextManeuver, state.nav.traveledM, dials)
 }
 
 /** The faster route stays on the map this far past its turn, and its label sits this far along it, meters. */

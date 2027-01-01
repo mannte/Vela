@@ -160,8 +160,8 @@ fun ManeuverBanner(
     // Approach gate for lane arrows AND the compound "then" row — speed-scaled by the caller
     // (max(800 m, v×30 s)): a 75 mph exit needs the lanes ~1 km out, a city turn at 800 m.
     laneShowM: Double = LANE_SHOW_M,
-    // The lanes of the road under the car (LaneAhead, SPEC 10.2, Lanes ahead): drawn in place of [lanes] when set.
-    laneAdvice: app.vela.core.nav.LaneAhead.Advice? = null,
+    // The lanes at the next junction on the route (LanesShown, SPEC 10.2, Lanes ahead): drawn in place of [lanes] when set.
+    laneAdvice: app.vela.core.nav.LaneAhead.Row? = null,
     previewing: Boolean = false,
     // Off-route latch: the banner headline becomes "Rerouting..." (Google-style) instead of a stale
     // old-route instruction. Step preview still shows the previewed step normally.

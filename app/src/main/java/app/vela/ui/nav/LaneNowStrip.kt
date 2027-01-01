@@ -33,21 +33,21 @@ internal val LaneUseFill = Color(0xFF2F6FE4)
 internal val LaneOkLine = Color(0xFF9CC0FF)
 
 /**
- * The turn card's lane strip while lane guidance is on ([LaneAhead.Advice], SPEC 10.2, Lanes
+ * The turn card's lane strip while lane guidance is on ([app.vela.core.nav.LanesShown], SPEC 10.2, Lanes
  * ahead): one row, the lanes at the next junction, the ones to use filled. The road under the car
  * is the map's to show, with its lanes drawn on it.
  */
 @Composable
-internal fun LaneNowStrip(advice: LaneAhead.Advice, on: Color, compact: Boolean, modifier: Modifier = Modifier) {
-    val said = laneSaid(advice)
+internal fun LaneNowStrip(row: LaneAhead.Row, on: Color, compact: Boolean, modifier: Modifier = Modifier) {
+    val said = laneSaid(row)
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).semantics { contentDescription = said },
         contentAlignment = Alignment.Center,
     ) {
         // Cells with a gap of LANE_GAP of their width: a wide junction draws them smaller.
-        val n = advice.junction.size
+        val n = row.size
         val fits = maxWidth / (n + (n - 1) * LANE_GAP)
-        LaneRow(advice.junction, on, Color(0xFF9AA5A3), minOf(fits, if (compact) 30.dp else 36.dp))
+        LaneRow(row, on, Color(0xFF9AA5A3), minOf(fits, if (compact) 30.dp else 36.dp))
     }
 }
 
@@ -99,7 +99,7 @@ private fun path(points: List<Offset>) = Path().apply {
 
 /** What a screen reader says for the strip: which lanes to use, counted from the left. */
 @Composable
-private fun laneSaid(a: LaneAhead.Advice): String {
-    val use = a.junction.states.indices.filter { a.junction.states[it] == LaneAhead.State.USE }.map { it + 1 }
-    return stringResource(R.string.nav_lanes_use_said, use.joinToString(", "), a.junction.size)
+private fun laneSaid(row: LaneAhead.Row): String {
+    val use = row.states.indices.filter { row.states[it] == LaneAhead.State.USE }.map { it + 1 }
+    return stringResource(R.string.nav_lanes_use_said, use.joinToString(", "), row.size)
 }

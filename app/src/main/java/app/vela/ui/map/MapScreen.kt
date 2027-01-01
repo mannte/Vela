@@ -4440,8 +4440,8 @@ private fun BoxScope.NavTurnBanner(
     // The same road text the line above puts into `text` (shortened, then romanized), so the
     // card can set it on its own line.
     val cardRoad = shown?.road?.takeIf { it.isNotBlank() && toTrack == null && !stopCard }?.let { navRomanize(app.vela.core.util.RoadNameShort.shorten(it)) }
-    // Lanes for the road under the car (LaneAhead, SPEC 10.2, Lanes ahead). While it has a decision ahead the
-    // junction's own lanes and Google's lane words stay off the card, so they never show early.
+    // The lanes at the next junction on the route (LanesShown, SPEC 10.2, Lanes ahead). They take the place of
+    // the step's own lanes and Google's lane words, which are another junction's until the step is the next one.
     val laneAdvice = app.vela.ui.nav.rememberLaneAdvice(state, vm, enabled = !previewing && toTrack == null && !stopCard)
     val laneHeld = !previewing && laneAdvice.held
     val cardLaneHint = shown?.laneHint.takeIf { toTrack == null && !stopCard && !laneHeld }
@@ -4489,7 +4489,7 @@ private fun BoxScope.NavTurnBanner(
         destName = if (stopCard) null else state.arrivedLabel,
         destAddress = if (stopCard) null else state.navDestAddress,
         laneShowM = cardLaneShow,
-        laneAdvice = laneAdvice.advice,
+        laneAdvice = laneAdvice.row,
         previewing = previewing,
         mayBeBanned = cardBanned,
         onPreviewNext = { vm.previewStep(nextIdx.coerceAtMost(mans?.lastIndex ?: liveStep)) },

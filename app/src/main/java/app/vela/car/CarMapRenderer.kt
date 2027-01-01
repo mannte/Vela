@@ -755,7 +755,7 @@ class CarMapRenderer internal constructor(
                     CarRoadLimit.engine?.takeIf { navSession.travelMode == app.vela.core.model.TravelMode.DRIVE }?.let { app.vela.ui.nav.LaneGuide.ensure(driveRoute, scope, it) }
                 }
                 else if (carCorridorActiveKey != null || barPoly != null) clearCarCorridor()
-                laneBand.update(drive, speedMps, navSession.travelMode, on = app.vela.ui.CarLanes.on.value)
+                laneBand.update(drive, navSession.travelMode, on = app.vela.ui.CarLanes.on.value)
                 // The arrow's heading (the ticker eases toward this, so it never snap-rotates):
                 //  1. Moving with a TRUSTWORTHY GPS course (trustCourse above) → the actual travel
                 //     direction (what the phone nav uses; correct even when off-route), or with no

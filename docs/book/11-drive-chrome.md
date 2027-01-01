@@ -115,17 +115,19 @@ next turn has a lane choice, the card shows the road the car is on now (`LaneAhe
 `LaneNowStrip`): its lanes, and its own markings where the map has them, every lane straight where
 it does not. A lane only gets a turn arrow once it turns.
 
-The work is split between the card and the map. The card has one row: the lanes at the junction, the
-ones to use filled blue, the rest gray. The map draws the road you are on now. A lane is blue there
+The work is split between the card and the map. The card has one row: the lanes at the first
+junction ahead, the ones to use filled blue, the rest gray. That junction can be an exit you drive
+past, so the lanes lit are always the right ones for what comes next. The map draws the road you are on now. A lane is blue there
 when it leads into the lanes the junction wants, or, before the exit lane has begun, when it is the
-lane the exit lane opens from. Both show from 300 m before a city junction, and before a freeway one
-from 2 km or 60 seconds of travel, whichever is further.
+lane the exit lane opens from. Both show from 500 m before a city junction and from 2 km before a freeway one, at any speed.
 
 Where the lanes change come from the downloaded region of the area: a lookup every 30 m along the
 route reads the `lanes` and `turn:lanes` of the road under it, for the way you drive, once per route. Where the
 map has no lane count (no region downloaded, a road nobody tagged, a two-way road with one count for both ways) Vela draws no
-lanes on the map: a guess can send you to a lane that is not there. The turn card still shows the
-junction's lanes when the route has them.
+lanes on the map: a guess can send you to a lane that is not there. It also draws none when the
+lanes are known for only part of the way to the junction, so they do not flash up and go again. The
+turn card still shows the junction's lanes when the route has them. A lane that joins from a slip
+road and leaves again at the next exit stays gray.
 
 The map's lanes are a road surface with its edges and lane lines, and a
 blue band over the lanes to be in. It is a drawing laid along the route, wider than the real road

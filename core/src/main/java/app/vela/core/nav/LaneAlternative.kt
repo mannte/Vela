@@ -72,14 +72,14 @@ object LaneAlternative {
      */
     fun draw(
         plan: Plan, line: List<LatLng>, cum: DoubleArray, steps: List<Maneuver>, next: Int, carM: Double, toNextM: Double,
-        speedMps: Double?, profile: LaneProfile?, dials: LaneAhead.Dials,
+        profile: LaneProfile?, dials: LaneAhead.Dials,
     ): LaneBand.Drawing? {
         val step = plan.step ?: return null
         val alt = LaneBand.Alternative(step, plan.line)
-        if (plan.currentStep == next) return LaneBand.draw(line, cum, steps, next, carM, toNextM, speedMps, profile, dials, alt)
+        if (plan.currentStep == next) return LaneBand.draw(line, cum, steps, next, carM, toNextM, profile, dials, alt)
         val to = plan.junctionM - carM
         if (plan.currentStep != null || to <= 0 || to >= toNextM - SAME_M) return null
         val on = LaneBand.goingOn(step).copy(distanceMeters = toNextM - to)
-        return LaneBand.draw(line, cum, listOf(on) + steps.drop(next), 0, carM, to, speedMps, profile, dials, alt)
+        return LaneBand.draw(line, cum, listOf(on) + steps.drop(next), 0, carM, to, profile, dials, alt)
     }
 }

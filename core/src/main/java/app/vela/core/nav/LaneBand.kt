@@ -164,8 +164,12 @@ object LaneBand {
     fun passing(steps: List<Maneuver>, next: Int, carM: Double, toNextM: Double, profile: LaneProfile?, dials: LaneAhead.Dials): Boolean {
         val prev = steps.getOrNull(next - 1) ?: return false
         val m = carM + toNextM - prev.distanceMeters
-        return dials.on && drawn(prev, m, profile, dials) && LaneAhead.decides(prev.lanes) && carM - m in -BEHIND_M..PAST_M - 1 && profile?.at(m - 1) != null
+        return dials.on && drawn(prev, m, profile, dials) && LaneAhead.decides(prev.lanes) && carM - m in -BEHIND_M..PAST_M - 1 && profile != null && hadLanes(profile, m, dials)
     }
+
+    /** Whether the map has the lanes of the road up to a junction at [m], so they were drawn before it. */
+    private fun hadLanes(profile: LaneProfile, m: Double, dials: LaneAhead.Dials): Boolean =
+        (if (dials.merges) profile.settled else profile).let { p -> p.at(m - 1) != null && p.knownTo(maxOf(0.0, m - maxOf(dials.knownM, 1.0)), m, dials.knownM) }
 
     /**
      * The junctions to draw, in order: the one just passed while its road is still in the drawing
@@ -173,7 +177,7 @@ object LaneBand {
      * that follow it so closely that their lanes show right after it.
      */
     private fun nodes(
-        length: Double, steps: List<Maneuver>, next: Int, carM: Double, toNextM: Double, speedMps: Double?,
+        length: Double, steps: List<Maneuver>, next: Int, carM: Double, toNextM: Double,
         profile: LaneProfile, known: List<LaneProfile.SideRoad>, dials: LaneAhead.Dials, chain: Boolean,
     ): List<Node> {
         val out = ArrayList<Node>()
@@ -187,9 +191,9 @@ object LaneBand {
         val prev = steps.getOrNull(next - 1)
         if (prev != null && drawn(prev, at - prev.distanceMeters, profile, dials) && LaneAhead.decides(prev.lanes)) {
             val m = at - prev.distanceMeters
-            if (m > maxOf(0.0, carM - maxOf(BEHIND_M + SHIFT_FREEWAY_M, PAST_M)) && profile.at(m - 1) != null) add(next - 1, m)
+            if (m > maxOf(0.0, carM - maxOf(BEHIND_M + SHIFT_FREEWAY_M, PAST_M)) && hadLanes(profile, m, dials)) add(next - 1, m)
         }
-        if (!drawn(steps[next], at, profile, dials) || LaneAhead.advise(steps, next, toNextM, speedMps, profile, carM, dials) == null) {
+        if (!drawn(steps[next], at, profile, dials) || LaneAhead.advise(steps, next, toNextM, profile, carM, dials) == null) {
             return if (passing(steps, next, carM, toNextM, profile, dials)) out else emptyList()
         }
         add(next, minOf(at, length))
@@ -199,7 +203,7 @@ object LaneBand {
             if (at - carM > LaneAhead.CHAIN_M) break
             val gap = steps[i].distanceMeters
             val m = steps[i + 1]
-            if (!drawn(m, at + gap, profile, dials) || !LaneAhead.decides(m.lanes) || gap > LaneAhead.chainedWithin(m, profile, at + gap, dials)) break
+            if (!drawn(m, at + gap, profile, dials) || !LaneAhead.decides(m.lanes) || gap > LaneAhead.showM(m, profile, at + gap, dials)) break
             at += gap
             if (at > length) break
             add(++i, at)
@@ -221,7 +225,6 @@ object LaneBand {
         next: Int,
         carM: Double,
         toNextM: Double,
-        speedMps: Double?,
         profile: LaneProfile?,
         dials: LaneAhead.Dials,
         alt: Alternative? = null,
@@ -231,7 +234,7 @@ object LaneBand {
         // A crossing drawn whole has its one-way streets already.
         val known = if (dials.sideRoads) profile.sideRoads.filter { r -> !dials.crossings || profile.crossings.none { abs(it.atM - r.atM) <= SIDE_MATCH_M } } else emptyList()
         val start = maxOf(0.0, carM - BEHIND_M)
-        val nodes = nodes(cum.last(), steps, next, carM, toNextM, speedMps, profile, known, dials, chain = alt == null)
+        val nodes = nodes(cum.last(), steps, next, carM, toNextM, profile, known, dials, chain = alt == null)
         // The one ahead of the car, or the one just passed when nothing else is near.
         val main = nodes.firstOrNull { it.step == next } ?: nodes.lastOrNull() ?: return null
         val splits = nodes.mapNotNull { it.split }
@@ -245,8 +248,8 @@ object LaneBand {
         fun whole(node: Node) = dials.crossings && steps[node.step].type in CORNERS && profile.crossingAt(node.turnM) != null
         fun rawAt(node: Node, m: Double): Raw? {
             val to = maxOf(0.0, node.turnM - m)
-            val a = LaneAhead.advise(steps, node.step, to, speedMps, profile, m, dials) ?: return null
-            val g = ways?.takeIf { node === main }?.let { LaneAhead.advise(listOf(it.step), 0, to, speedMps, profile, m, dials)?.band }
+            val a = LaneAhead.advise(steps, node.step, to, profile, m, dials) ?: return null
+            val g = ways?.takeIf { node === main }?.let { LaneAhead.advise(listOf(it.step), 0, to, profile, m, dials)?.band }
             return Raw(m, m, a.now.size, a.band.first, a.band.last, a.arrow, g, profile.leavingBefore(m, node.turnM))
         }
         /** The lanes from [from] to [node], each run of the same ones; short of it where the map
