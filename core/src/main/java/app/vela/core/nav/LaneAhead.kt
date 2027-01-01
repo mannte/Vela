@@ -356,6 +356,10 @@ class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = 
         if (toM <= fromM || roads.sumOf(::over) <= 0.0) return null
         return roads.filter { it.road == Road.MOTORWAY }.sumOf(::over) / (toM - fromM)
     }
+    /** Whether the route is on a motorway at [m] and stays on one for the next [MOTORWAY_ON_M]: the
+     *  end of a ramp, with its light or turn, is not. */
+    fun onMotorway(m: Double): Boolean = roadAt(m)?.road == Road.MOTORWAY && (motorwayShare(m, m + MOTORWAY_ON_M) ?: 0.0) > 0.9
+
 
     /**
      * A one-way road that leaves the route [atM] meters along it, or [joins] it there, on the

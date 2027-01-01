@@ -1550,7 +1550,7 @@ class CarMapRenderer internal constructor(
     }
 
     /** Zoom that tightens as you slow (more detail at junctions) and widens at speed. */
-    private fun navZoom(): Double = CarFraming.navZoom(speedMps * 3.6)
+    private fun navZoom(motorway: Boolean = false): Double = CarFraming.navZoom(app.vela.ui.nav.LaneGuide.zoomMps(speedMps, motorway) * 3.6)
 
     // When the live map last logged its turn framing: it asks every display frame.
     private var turnLoggedMs = 0L
@@ -1564,7 +1564,7 @@ class CarMapRenderer internal constructor(
      */
     private fun followZoom(nav: Boolean): Double {
         val lanes = nav && laneBand.drawing != null
-        val speed = navZoom() + if (lanes) laneBand.zoomStep else 0.0
+        val speed = navZoom(nav && app.vela.ui.nav.LaneGuide.onMotorway(navSession.state.value)) + if (lanes) laneBand.zoomStep else 0.0
         val out = turnFramed(nav, speed)
         return if (lanes) CarFraming.bandZoom(out, 0.0) else out
     }

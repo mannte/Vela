@@ -376,6 +376,32 @@ class HybridRouteTest {
         assertTrue(unsaid(after).isEmpty())
     }
 
+    @Test fun anExitGoogleDoesNotTakeIsNotSaidWhereASideRoadRunsBesideTheFreeway() {
+        // The open route leaves at 2 km onto a road 8 m beside the freeway and turns east at 2.9 km.
+        // Google stays on the freeway to its own exit at 4 km, so the lines part only at 2.9 km.
+        val side = listOf(p(0.0, 0.0), gore, p(0.0185, 0.000092), p(0.026, 0.000092), p(0.026, 0.01))
+        val goreAt = HybridRoute.lengthOf(side.take(2)); val turnAt = HybridRoute.lengthOf(side.take(4))
+        val open = route(
+            side,
+            listOf(
+                man(ManeuverType.DEPART, p(0.0, 0.0), goreAt, "I 80"),
+                Maneuver(ManeuverType.RAMP_RIGHT, "Take exit 4 toward Covell Blvd", gore, 100.0, 8.0),
+                man(ManeuverType.CONTINUE, p(0.0189, 0.000092), turnAt - goreAt - 100.0, "Side Rd"),
+                man(ManeuverType.TURN_RIGHT, p(0.026, 0.000092), 870.0, "Covell Blvd"),
+                man(ManeuverType.ARRIVE, p(0.026, 0.01), 0.0),
+            ),
+            RouteSource.OSRM,
+        )
+        val exit9 = app.vela.core.model.ExitSign(p(0.036, 0.0), "9", "Mace Blvd", left = false)
+        fun covers(st: List<HybridRoute.Stretch>, m: Double) = st.any { m >= it.fromM && m <= it.toM }
+        val st = HybridRoute.stretchesFor(openLine, open, exits = listOf(exit9))
+        assertTrue("the exit and the side road: $st", covers(st, goreAt) && covers(st, goreAt + 100.0) && covers(st, turnAt))
+        // Google takes that exit too: nothing to doubt.
+        assertTrue(!covers(HybridRoute.stretchesFor(openLine, open, exits = listOf(exit4, exit9)), goreAt + 100.0))
+        // Google sent no steps of its own: no evidence either way.
+        assertTrue(!covers(HybridRoute.stretchesFor(openLine, open), goreAt + 100.0))
+    }
+
     @Test fun anExitTheOpenRouteAlreadySaysAddsNoStretch() {
         val takes = route(
             exitLine,

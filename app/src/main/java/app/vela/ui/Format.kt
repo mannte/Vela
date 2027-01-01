@@ -9,7 +9,8 @@ import kotlin.math.roundToInt
 /**
  * Distance-unit preference. Backed by Compose state so reads inside composables
  * (via [formatDistance]) recompose when it flips, and persisted so it sticks.
- * Defaults to imperial where roads are signed in miles (`RegionRules.MILES`), metric elsewhere.
+ * With no pick ([auto], the default) they follow the country the phone is in ([here]), and before
+ * the first fix, or near a border, the phone's region (`RegionRules.MILES`).
  */
 object Units {
     val imperial = mutableStateOf(false)
@@ -28,13 +29,33 @@ object Units {
             ?: Locale.getDefault().country
         region = country?.takeIf { it.isNotBlank() }
         app.vela.core.nav.RegionRules.phone = region
-        val default = app.vela.core.nav.RegionRules.milesByDefault(country)
-        imperial.value = prefs(context).getBoolean(KEY, default)
+        auto.value = !prefs(context).contains(KEY)
+        imperial.value = prefs(context).getBoolean(KEY, app.vela.core.nav.RegionRules.milesByDefault(country))
+    }
+
+    /** No pick of the user's: the units follow the country. */
+    val auto = mutableStateOf(true)
+
+    /** A new position. With [auto] on, the units become those of the country there; where the place
+     *  does not tell, they stay. */
+    fun here(at: app.vela.core.model.LatLng) {
+        app.vela.core.nav.RegionRules.here = at
+        if (!auto.value) return
+        val miles = app.vela.core.nav.RegionRules.milesAt(at) ?: return
+        if (imperial.value != miles) imperial.value = miles
     }
 
     fun set(context: Context, value: Boolean) {
+        auto.value = false
         imperial.value = value
         prefs(context).edit().putBoolean(KEY, value).apply()
+    }
+
+    fun setAuto(context: Context) {
+        prefs(context).edit().remove(KEY).apply()
+        auto.value = true
+        val at = app.vela.core.nav.RegionRules.here
+        imperial.value = at?.let { app.vela.core.nav.RegionRules.milesAt(it) } ?: app.vela.core.nav.RegionRules.milesByDefault(region)
     }
 
     private fun prefs(c: Context) = c.getSharedPreferences("vela_units", Context.MODE_PRIVATE)

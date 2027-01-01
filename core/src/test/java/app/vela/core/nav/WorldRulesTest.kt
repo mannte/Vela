@@ -209,6 +209,23 @@ class WorldRulesTest {
         }
     }
 
+    @Test fun theUnitsFollowTheCountryTheCarIsIn() {
+        fun miles(lat: Double, lng: Double, region: String?) = RegionRules.milesAt(app.vela.core.model.LatLng(lat, lng), region)
+        for (r in listOf("DE", "US", "GB", null)) {
+            assertEquals("$r", true, miles(38.54, -121.74, r))
+            assertEquals("$r", true, miles(51.51, -0.13, r))
+            assertEquals("$r", false, miles(48.86, 2.35, r))
+            assertEquals("$r", false, miles(-33.87, 151.21, r))
+            assertEquals("$r", false, miles(53.35, -6.26, r))
+        }
+        // Toronto: the boxes cannot tell. A phone from there or the US says its own, another keeps what it had.
+        assertEquals(false, miles(43.65, -79.38, "CA"))
+        assertEquals(true, miles(43.65, -79.38, "US"))
+        assertNull(miles(43.65, -79.38, "DE"))
+        assertEquals(false, miles(18.47, -66.11, "PR"))
+        assertNull(miles(16.84, 96.17, "DE"))
+    }
+
     @Test fun theSpeedSignFollowsTheCountryTheCarIsIn() {
         fun at(lat: Double, lng: Double) = app.vela.core.model.LatLng(lat, lng)
         // City centers, an American phone and a German one.

@@ -333,14 +333,20 @@ internal fun AppearanceSettingsScreen(vm: MapViewModel, onBack: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         SettingsGroup(title = stringResource(R.string.settings_units)) {
             SelectableRow(
+                label = stringResource(R.string.settings_units_auto),
+                selected = Units.auto.value,
+                onClick = { Units.setAuto(context) },
+            )
+            GroupDivider()
+            SelectableRow(
                 label = stringResource(R.string.settings_units_imperial),
-                selected = Units.imperial.value,
+                selected = !Units.auto.value && Units.imperial.value,
                 onClick = { Units.set(context, true) },
             )
             GroupDivider()
             SelectableRow(
                 label = stringResource(R.string.settings_units_metric),
-                selected = !Units.imperial.value,
+                selected = !Units.auto.value && !Units.imperial.value,
                 onClick = { Units.set(context, false) },
             )
         }

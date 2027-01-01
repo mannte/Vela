@@ -332,6 +332,7 @@ private val SEARCH_INDEX: List<Pair<Int, SettingsSection>> = listOf(
     R.string.settings_clock to SettingsSection.APPEARANCE,
     R.string.settings_link_action to SettingsSection.NAVIGATION,
     R.string.settings_units to SettingsSection.APPEARANCE,
+    R.string.settings_units_auto to SettingsSection.APPEARANCE,
     R.string.settings_units_imperial to SettingsSection.APPEARANCE,
     R.string.settings_units_metric to SettingsSection.APPEARANCE,
     R.string.settings_language to SettingsSection.APPEARANCE,

@@ -1383,6 +1383,12 @@ this, an exit whose ramp runs within `TIGHT_M` of the open route's freeway up to
 ramp got a stretch that began at the fork, and the exit itself was never said. The hybrid's own
 steps are checked the same way after the stitch.
 
+The other way round, a ramp of the open route outside every stretch with no step of Google's within
+600 m of it along the line (`HybridRoute.rampsGoogleLacks`, switch `googleNoExit`) gets a stretch from
+`PAD_M` before it to where the lines part, when they do within 3 km. A road 5 to 11 m beside a freeway
+is inside `OFF_M`: the open router left at the exit before it, Google stayed on the freeway, and the
+drive said the exit and then jumped back. Nothing is added when Google sent no steps.
+
 A keep still with no step goes in then (`GoogleKeepFill`, switch `googleKeepFill`). At a split
 the map can draw the lanes that leave as ramps off a main line that runs straight on, and then
 neither the open router nor the match has a step there, and the drive gave no line and no lanes
@@ -4737,7 +4743,9 @@ raw fix. The per-frame loop (the nav ticker) is in `ui/map/VelaMapView.kt`.
   accelerometer does (Position and speed). The same runs stopped the arrow 4 to 6 m past the car
   at the light, before the stop settle (Position and speed).
 - Zoom runs from 18.5 at a standstill to 15.8 at 30 m/s, on a speed eased over 0.6 s, less the
-  framing's pull-back (below). A pinch sets an override that a pan or Re-center clears. With
+  framing's pull-back (below). On a motorway by the map's road classes, with the next 300 m motorway
+  too (`LaneProfile.onMotorway`), the speed counts as at least `freewayZoomKmh` (80 km/h), on the
+  phone and in the car (`LaneGuide.zoomMps`): in slow traffic the map stood as close as in a street. A pinch sets an override that a pan or Re-center clears. With
   "Zoom to the next turn" on (Settings > Navigation, off by default) the zoom is the lesser of
   that and the zoom that frames the next maneuver (Framing, below).
 - Tilt wants 55 degrees heading-up (0 north-up, or the angle a two-finger tilt set), capped by
@@ -5199,9 +5207,12 @@ unit without Android Auto. `DrivingMode.on` (`ui/DrivingMode.kt`) is memory only
   US say the rectangle, anywhere outside the boxes around it the ring. Between the two, near the
   Canadian and Mexican borders, and before the first fix, the phone's region decides (the system
   locale at launch, `Units.region`), and with no region the units, the rectangle with miles (switch
-  `speedSignByRegion`, off goes straight to the units). "Use miles" defaults on where roads are signed in miles
+  `speedSignByRegion`, off goes straight to the units). Before the first fix miles are on where roads are signed in miles
   (`RegionRules.MILES`: US, GB, LR, MM), and on a UK phone a short distance is in yards (4.6, Guidance).
-  Units and wording do not follow the place: Vela has no country for a route.
+  Units with no pick in Settings ("By country", the default: no `imperial` key in `vela_units`)
+  follow the place the same way (`Units.here`, `RegionRules.milesAt`, switch `unitsByPlace`): miles well
+  inside the US and in the UK, kilometers well outside both. Near a US border a phone from the US, Canada
+  or Mexico takes its own region's, and any other keeps the units it had. Wording does not follow the place.
 - `SearchGates.drivingChrome` says when the chrome draws: the mode on, nothing owning the
   screen (no drive, search page, place, results, directions, steps, pick, replay, arrival,
   Street View, area pick, drawing or resume prompt). `fabChromeOk` is false while it draws, so
@@ -13251,6 +13262,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `gyroTrace` | unset | none | adb-only | `GyroTurn.kt` | a nav trace (a path, a file in the app's external files folder, or a trip id) whose `gyro_dps` turns the drive arrow in place of the gyroscope (gyro playback, 4.10); read when a drive starts |
 | `gyroTraceAt` | unset | none | adb-only | `GyroTurn.kt` | the `elapsedRealtime` in ms at which the played trace's `t_ms` 0 falls; MockDrive sets it at a trip's first fix |
 | `headLeadS` | 0.3 | 0 to 2 | remote+adb | `VelaMapView.kt` | seconds ahead of the arrow its heading is taken. Read every 2 s |
+| `freewayZoomKmh` | 80 (`LaneGuide.FREEWAY_ZOOM_KMH`) | 0 to 130 | remote+adb | `LaneGuide.kt` | on a motorway the drive camera zooms as for at least this speed, on the phone and in the car (4.7); 0 follows the car's own speed |
 | `headWinMin` | 12 | 0 to 40 | remote+adb | `VelaMapView.kt` | meters either side of the arrow its heading's chord spans at least. Read every 2 s |
 | `healSameRoads` | 1 | switch | remote+adb | `RouteHeal.kt` | a re-check's route that brings only names or lanes has to run on the drive's own roads to the end (4.6, Rechecks and faster routes); 0 takes one that goes another way into the destination |
 | `houseByName` | 1 | switch | remote+adb | `MapAskDials.kt` | a submitted street and number with no street word asks the autocomplete for the house (5.6, Suggestions and addresses) |
@@ -13261,6 +13273,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `keepUpdatingNotice` | unset | 1 on, 0 off; unset or below 0 follows the date | remote+adb | `KeepUpdating.kt` | the one-time "Keep Vela updating" notice on a phone with Google's verifier; unset, it shows from `keepUpdatingNoticeFrom` on (15, Keep Vela updating) |
 | `keepUpdatingNoticeFrom` | 20822 (2027-01-04) | 20454 to 22279 (2026-01-01 to 2030-12-31) | remote+adb | `KeepUpdating.kt` | the first day, in days since 1970-01-01 on the phone's calendar, that the "Keep Vela updating" notice shows while `keepUpdatingNotice` is unset (15, Keep Vela updating) |
 | `keepUpdatingShow` | unset | 1 or 2, else none | adb-only | `KeepUpdating.kt` | shows the "Keep Vela updating" notice (1) or the "The update didn't install" message (2) at this launch on any phone, past every other test, and Settings > About's row as on a phone that checks (15, Keep Vela updating) |
+| `googleNoExit` | 1 | switch | remote+adb | `NamingDials.kt` | a ramp of the open route that Google's steps do not have is named from Google's line, on to where the two part (4.2, Stretches); 0 says the open route's exit wherever the lines run within 15 m |
 | `lanesAtTurns` | 0 | switch | remote+adb | `LaneAhead.kt` | 1 draws the lanes on the map before a real turn too, not only before a fork, an exit or a keep (10.2, Lanes ahead) |
 | `lanesBandOut` | 0.45 (`LaneAhead.BAND_OUT`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera stands back while the lanes are drawn and the junction is far off (10.2, Lanes ahead) |
 | `lanesBandOutM` | 640 (`LaneAhead.BAND_OUT_M`) | 0 to 3000 | remote+adb | `LaneAhead.kt` | how far before the junction that starts to change toward `lanesBandZoom` |
@@ -13508,6 +13521,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `waterNamesClear` | 1 | switch | remote+adb | `VelaMapView.kt` | in a drive a creek's or river's name shows only where it clears the route (6.3, Symbol order); 0 lets the route cover it. Read when a drive starts |
 | `webProxy` | 0 | switch | remote+adb | `WebProxy.kt` | 1 sends a hidden Google page's requests from the app (3.6) |
 | `webProxyBlockLogs` | -1 | below 0 follows Settings | remote+adb | `WebProxy.kt` | 1 blocks a page's telemetry, 0 lets it through; below 0 the Privacy setting decides |
+| `unitsByPlace` | 1 | switch | remote+adb | `RegionRules.kt` | with Units on "By country", miles or kilometers follow the country the phone is in (4.7, the speed box); 0 follows the phone's region |
 | `webProxyPosts` | 1 | switch | remote+adb | `WebProxy.kt` | the proxy also takes a page's POSTs |
 | `xlabelFixed` | 0 | switch | adb-only | `VelaMapView.kt` | cross-street bubbles at fixed meters at every zoom, for A/B |
 

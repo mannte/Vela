@@ -32,6 +32,11 @@ object NamingDials {
      *  it was built. */
     fun googleKeepFill(c: Calibration = CalibrationStore.latest): Boolean = c.dial("googleKeepFill", 1.0) >= 0.5
 
+    /** A ramp of the open route that Google's steps do not have is named from Google's line
+     *  ([HybridRoute.stretchesFor]). Switch `googleNoExit`, on by default; off, the open route's
+     *  exit is said wherever the two lines run within 15 m. */
+    fun googleNoExit(c: Calibration = CalibrationStore.latest): Boolean = c.dial("googleNoExit", 1.0) >= 0.5
+
     /** Where a stretch gives way to the open route, a step with no road of its own is on the open
      *  route's road from there ([HybridRoute.stitch]). Switch `seamRoad`, on by default. */
     fun seamRoad(c: Calibration = CalibrationStore.latest): Boolean = c.dial("seamRoad", 1.0) >= 0.5

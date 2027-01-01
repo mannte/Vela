@@ -267,11 +267,44 @@ object HybridRoute {
             more += Stretch((a - bk - PAD_M).coerceAtLeast(0.0), (a + on + PAD_M).coerceAtMost(total))
         }
         more += googleUncovered(google, cum, grid, openSteps, more, exits, turns)
+        more += rampsGoogleLacks(openMs, grid, total, more, exits, turns)
         if (more.size == base.size) return base
         val out = ArrayList<Stretch>()
         for (r in more.sortedBy { it.fromM }) {
             val last = out.lastOrNull()
             if (last != null && r.fromM <= last.toM) out[out.lastIndex] = Stretch(last.fromM, maxOf(last.toM, r.toM)) else out += r
+        }
+        return out
+    }
+
+    /** Google's step this close along the line to an open route's ramp is that ramp's: the two mark an
+     *  exit at different points of it ([SAME_EXIT_NUMBER_M]). */
+    private const val RAMP_STEP_M = 600.0
+    /** A ramp with no step of Google's gets a stretch on to where the two routes part, when that is
+     *  within this, meters. */
+    private const val RAMP_PART_M = 3000.0
+
+    /**
+     * A stretch for every ramp of the open route that Google's own steps do not have: from before the
+     * ramp on to where the two lines part. A road that runs 5 to 11 m beside the freeway, inside
+     * [OFF_M], read as the same way: the open router left at an exit, Google stayed on the freeway, and
+     * the drive was told to take the exit and then jumped back at the next one. The stretch's naming
+     * then says what Google's line does there. None when Google sent no steps, and none with the
+     * switch `googleNoExit` off.
+     */
+    private fun rampsGoogleLacks(
+        openMs: List<Maneuver>, grid: RouteGeometry.SegmentGrid, total: Double, have: List<Stretch>,
+        exits: List<app.vela.core.model.ExitSign>, turns: List<app.vela.core.model.StepName>,
+    ): List<Stretch> {
+        if ((exits.isEmpty() && turns.isEmpty()) || !NamingDials.googleNoExit()) return emptyList()
+        val theirs = (exits.map { it.at } + turns.map { it.at }).mapNotNull { grid.along(it, SNAP_M) }
+        val out = ArrayList<Stretch>()
+        for (man in openMs) {
+            if (man.type != ManeuverType.RAMP_LEFT && man.type != ManeuverType.RAMP_RIGHT) continue
+            val a = grid.along(man.location, SNAP_M) ?: continue
+            if (have.any { a >= it.fromM && a <= it.toM } || theirs.any { kotlin.math.abs(it - a) <= RAMP_STEP_M }) continue
+            val parts = have.filter { it.fromM > a && it.fromM - a <= RAMP_PART_M }.minOfOrNull { it.fromM } ?: continue
+            out += Stretch((a - PAD_M).coerceAtLeast(0.0), parts.coerceAtMost(total))
         }
         return out
     }

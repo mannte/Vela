@@ -81,4 +81,20 @@ object RegionRules {
         RECTANGLE_AROUND.none { p in it } -> false
         else -> null
     }
+
+    /**
+     * Whether the roads at [p] are signed in miles: true well inside the US and in the UK, false well
+     * outside both. Near a US border, in Puerto Rico (speeds in miles, distances in kilometers) and
+     * around Liberia and Myanmar the boxes cannot tell: there a [region] of that part of the world
+     * says it ([MILES]), and any other gives null. Null with the switch `unitsByPlace` off.
+     */
+    fun milesAt(p: app.vela.core.model.LatLng, region: String? = phone): Boolean? = when {
+        app.vela.core.config.CalibrationStore.latest.tune("unitsByPlace", 1.0) < 0.5 -> null
+        app.vela.core.data.FuelGb.inUk(p) -> true
+        else -> (if (MILES_UNSURE.any { p in it }) null else rectangleAt(p)) ?: region?.uppercase()?.takeIf { it in BORDER_REGIONS }?.let(::milesByDefault)
+    }
+
+    /** Boxes around Liberia, Myanmar and Puerto Rico. */
+    private val MILES_UNSURE = listOf(Area(4.2, 8.7, -11.6, -7.3), Area(9.5, 28.6, 92.1, 101.3), Area(17.5, 18.8, -68.0, -65.2))
+    private val BORDER_REGIONS = setOf("US", "CA", "MX", "PR", "LR", "MM")
 }

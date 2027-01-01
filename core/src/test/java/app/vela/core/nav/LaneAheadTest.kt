@@ -237,6 +237,16 @@ class LaneAheadTest {
         assertTrue(advise(s, 1200.0, 13.0, p(null)) != null)
     }
 
+    @Test fun theEndOfARampIsNoMotorwayForTheCamera() {
+        val p = LaneProfile(listOf(LaneProfile.Stretch(0.0, 5_000.0, 3, null)), roads = listOf(
+            LaneProfile.RoadStretch(0.0, 3_000.0, LaneProfile.Road.MOTORWAY), LaneProfile.RoadStretch(3_000.0, 5_000.0, LaneProfile.Road.OTHER),
+        ))
+        assertTrue(p.onMotorway(1_000.0))
+        assertTrue("its light is near", !p.onMotorway(2_850.0))
+        assertTrue(!p.onMotorway(3_500.0))
+        assertTrue("not known", !LaneProfile(emptyList()).onMotorway(1_000.0))
+    }
+
     @Test fun aRoadsKindComesFromItsClassAndItsLimit() {
         assertEquals(LaneProfile.Road.MOTORWAY, LaneProfiles.road("motorway_link", null))
         assertEquals(LaneProfile.Road.MOTORWAY, LaneProfiles.road("trunk", 100.0))

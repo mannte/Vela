@@ -62,6 +62,22 @@ object LaneGuide {
     fun roadUnder(s: app.vela.core.nav.NavSession.State): LaneProfile.RoadStretch? =
         if (!s.navigating || s.nav.offRoute) null else profileFor(s.route)?.roadAt(s.nav.traveledM)
 
+    /** The speed the drive camera zooms for, m/s: [mps], but on a motorway at least
+     *  `freewayZoomKmh`. In slow traffic there the map stood as close as in a street and showed a
+     *  few hundred feet of road. */
+    fun zoomMps(mps: Double, motorway: Boolean): Double = if (!motorway) mps else maxOf(
+        mps, app.vela.ui.AppTune.value("freewayZoomKmh", FREEWAY_ZOOM_KMH).coerceIn(0.0, 130.0) / 3.6,
+    )
+    const val FREEWAY_ZOOM_KMH = 80.0
+
+    /** Whether the car of [s] is on a motorway by the map's own road classes ([LaneProfile.onMotorway]). */
+    fun onMotorway(s: app.vela.core.nav.NavSession.State): Boolean =
+        s.navigating && !s.nav.offRoute && profileFor(s.route)?.onMotorway(s.nav.traveledM) == true
+
+    /** [onMotorway] for the phone's drive camera, which reads it every frame. */
+    @Volatile var motorway: Boolean = false
+        internal set
+
     /** How much road the road ahead bar shows for a car [carM] along [route]
      *  ([app.vela.core.nav.RouteBar.windowM]; dial `barHighwayKm`). */
     fun barWindowM(route: Route, limits: List<app.vela.core.model.LimitSpan>, carM: Double): Double =
@@ -133,6 +149,9 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     androidx.compose.runtime.LaunchedEffect(route) { vm.ensureLaneProfile(route) }
     val dials = androidx.compose.runtime.remember(route) { app.vela.core.nav.LaneAhead.Dials.current() }
     val prof by LaneGuide.profile.collectAsState()
+    val motorway = state.navigating && !state.nav.offRoute &&
+        prof?.takeIf { route != null && it.first === route }?.second?.onMotorway(state.nav.traveledM) == true
+    androidx.compose.runtime.SideEffect { LaneGuide.motorway = motorway }
     val steps = androidx.compose.runtime.remember(route) { route?.maneuvers }
     val cum = androidx.compose.runtime.remember(route) { route?.polyline?.let(app.vela.core.nav.RouteProjection::cumulative) }
     // A faster route in green, until the car has passed its turn.

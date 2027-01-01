@@ -445,6 +445,9 @@ Each says what a check would look at. Take one off the list when it has been see
 - The speed sign by the country the car is in (SPEC 4.7, dial `speedSignByPlace`): unit tests and a
   simulated drive. Not yet seen on a real border crossing.
 
+- Miles or kilometers by country (SPEC 4.7, dial `unitsByPlace`), the wider view in slow motorway
+  traffic (dial `freewayZoomKmh`) and no exit where Google stays on the freeway (SPEC 4.2, dial
+  `googleNoExit`): unit tests and simulated drives. Not yet seen on a real drive.
 #### Leaving a lot, and re-checks
 
 - A re-check that only has better street names or lanes keeps the drive on its roads, and one that

@@ -140,7 +140,7 @@ class VelaCarSession(private val deps: CarDeps) : Session(), DefaultLifecycleObs
             still,
         )
         if (!take.fresh) return
-        app.vela.core.nav.RegionRules.here = take.out.position
+        app.vela.ui.Units.here(take.out.position)
         deps.navSession.onLocation(
             take.out.position, app.vela.ui.Units.imperial.value, speed,
             accuracyM = acc, bearingDeg = course, fromFix = take.out.accepted,

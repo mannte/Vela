@@ -4048,7 +4048,7 @@ fun VelaMapView(
                 // panning (detached) or pinching (the user's fingers win).
                 val cam = mapRef
                 if (cam != null && navFollowingHolder.value && !scaling[0] && !shoving[0] && !twoDown[0]) {
-                    val sp = navPuck.speed.toFloat().coerceIn(0f, 30f)
+                    val sp = app.vela.ui.nav.LaneGuide.zoomMps(navPuck.speed.toDouble(), app.vela.ui.nav.LaneGuide.motorway).toFloat().coerceIn(0f, 30f)
                     navZoomSpeed[0] += (sp - navZoomSpeed[0]) * (1f - kotlin.math.exp(-dtEase / 0.6f))
                     // FRAMING (SPEC 4.7): the arrow's height and the zoom's pull-back follow the map
                     // the chrome leaves visible. Change-gated inside: a new frame only when the
@@ -6269,7 +6269,7 @@ fun VelaMapView(
                     if ((moved || turned) && !scaling[0] && !twoDown[0]) {
                         lastNavTarget = loc
                         lastNavBearing = brg
-                        val rawSp = (mySpeed ?: 0f).coerceIn(0f, 30f)
+                        val rawSp = app.vela.ui.nav.LaneGuide.zoomMps((mySpeed ?: 0f).toDouble(), app.vela.ui.nav.LaneGuide.motorway).toFloat().coerceIn(0f, 30f)
                         navZoomSpeed[0] += (rawSp - navZoomSpeed[0]) * 0.3f
                         val speedZoom = NavFraming.zoom(18.5 - (navZoomSpeed[0] / 30f) * (18.5 - 15.8), navPuck.framer.zoomOffset) + app.vela.ui.nav.LaneGuide.zoomStep // even closer default (user 2026-07-15, was 18.0-15.5); speed still zooms out
                         // The same zoom to the next turn as the ticker's, so a reroute does not
