@@ -431,6 +431,9 @@ Each says what a check would look at. Take one off the list when it has been see
 - A faster route in green on the drive's map, with its lanes and the time it saves (SPEC 10.2,
   Lanes ahead, dial `fasterOnMap`): unit tests and a made-up offer on a simulated drive. Not yet
   seen: one that live traffic brings.
+- The route bar that scrolls, with fuel stations to tap (SPEC 10.2, `RouteBarPlaces`): unit tests
+  and simulated drives with a downloaded region. Not yet seen: a real drive, a region not
+  downloaded, and a keypad. The car screen's bar neither scrolls nor shows stations.
 
 #### Leaving a lot, and re-checks
 

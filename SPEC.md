@@ -11406,7 +11406,11 @@ turns all of it off and brings back the junction's lanes.
   safe edge. The speed box and the Re-center pill sit just right of the bar's measured right edge
   (`navBarRightPx`). The step list's height floor is 64 dp (200 dp in portrait), so it stops
   under the banner.
-- The route bar (`RouteBarStrip`) draws in portrait only and never in PiP. The car screen has its
+- The route bar (`RouteBarStrip`, placed by `NavRouteBar`) runs down the right edge from under the
+  turn card to over the trip bar. While it shows, the round buttons and the compass move in by
+  `NavRouteBar.insetDp` and up 56 dp (`navFabLift`), over the line of the road name's pill, which
+  keeps clear of the bar (`navPillRight`). It hides under the step list, the stops editor and
+  search results. It draws in portrait only and never in PiP. The car screen has its
   own switch on Settings > Android Auto, "Road ahead bar on the car screen" (`RouteBarPref.carOn`,
   off by default; 10.6, The map). With "Hide when
   nothing is ahead" on (pref `route_bar_hide_empty`, `RouteBarPref.hideEmpty`, off by default;
@@ -11420,6 +11424,25 @@ turns all of it off and brings back the junction's lanes.
   speed limit drop (`Mark.LIMIT_DROP`, the top merge priority) is the new limit's sign at badge
   size: a black-edged rectangle in the US, a red-ring disc elsewhere (4.7, the speed box), the
   number sized in dp.
+- A drag on the route bar scrolls it along the route, to the destination at most
+  (`RouteBar.Source.maxAheadM`). The labels at its ends say how far ahead they are, and a down
+  arrow in the car's place goes back. It goes back by itself `NavRouteBar.BACK_MS` (10 s) after the
+  last touch, and waits while a station's card is open. The strip builds the scrolled view itself
+  from `Model.source`, so a drag never writes the map's state.
+- Fuel stations on the route bar (`RouteBarPlaces`, `RouteBarStops`, dial `barFuel`), on the phone
+  while driving: the route is read `CHUNK_M` (10 km) at a time, once the car or the scrolled bar
+  gets there. They come from the downloaded place packs, the 100 nearest to the stretch's middle;
+  with none within 15 km, from one Google search there. Those within `MAX_OFF_M` (1 km, dial
+  `barFuelOffM`) of the line are priced in one request to the open router (`AlongRouteDetour`) and
+  stay when they add at most `MAX_DETOUR_MIN` (4 minutes, dial `barFuelDetourMin`), which drops a
+  station on a motorway's far carriageway. With no answer, only stations within `UNPRICED_OFF_M`
+  (60 m) stay. Of stations within `STOP_MERGE_M` (500 m) of each other the one that adds least
+  shows. A badge that would cover a camera or a limit sign steps up past it, by two
+  badges at most; in a longer row it keeps its own place.
+- A tap on a fuel badge opens the stop card (`NavStopOffer`), whatever "Tap places while driving"
+  says: the name, how far ahead, the minutes it adds, and the price. The price is asked for that
+  one station then, from Google's listing within 120 m and the UK file (5.8); "Price unknown" when
+  neither has one. "Add stop" adds it to the drive.
 - Search along the route is a page (`NavSearchChips`): the whole screen in portrait, the left
   column over a dimmed map in landscape, where a tap on the dimmed part closes it. It has a
   search field, `QuickCategories.forDrive()` as tiles three to a row with fuel and charging
@@ -13017,6 +13040,9 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `arriveNearM` | 25 (`NavEngine.ARRIVE_NEAR_M`) | 0 to 40 | remote+adb | `NavEngine.kt` | within this of the arrival in a straight line the straight-line arrivals count whatever the line does |
 | `arriveOffLineM` | 20 (`NavEngine.ARRIVE_OFF_LINE_M`) | 5 to 60 | remote+adb | `NavEngine.kt` | a car this far or more off the line has left it, and the straight-line arrivals count as before |
 | `arriveOnLine` | 1 | switch | remote+adb | `NavEngine.kt` | the straight-line arrivals wait for a car on a line that still turns before its end (`arriveDetourM`, `arriveNearM`, `arriveOffLineM`); 0 off |
+| `barFuel` | 1 | switch | remote+adb | `RouteBarPlaces.kt` | fuel stations on the phone's route bar (10.2, The route bar); 0 asks for none |
+| `barFuelDetourMin` | 4 (`RouteBarStops.MAX_DETOUR_MIN`) | 1 to 30 | remote+adb | `RouteBarPlaces.kt` | most minutes a fuel station may add to the drive to show on the route bar (10.2) |
+| `barFuelOffM` | 1000 (`RouteBarStops.MAX_OFF_M`) | 50 to 3000 | remote+adb | `RouteBarPlaces.kt` | farthest from the route, in meters, a fuel station is looked at for the route bar (10.2) |
 | `bikeShareGroupsMin` | 10 | 5 to 120 | remote+adb | `OpenServiceDials.kt` | how long the bike-share systems found around the view or a trip are kept |
 | `bikeShareRefreshSec` | 60 | 30 to 600 | remote+adb | `OpenServiceDials.kt` | how often the bike-share stations around the view are asked again |
 | `brandFirst` | 1 | switch | remote+adb | `BrandFirst.kt` | a chain's branches lead the other places in its results (5.6); 0 lists all nearest first |

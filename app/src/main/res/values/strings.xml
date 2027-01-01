@@ -1611,7 +1611,7 @@
     <string name="settings_turn_instruction_text">Written directions on the turn card</string>
     <string name="settings_turn_instruction_text_hint">Off, the turn card at the top of a drive keeps only its arrow, distance, road signs and lanes; spoken directions are separate and do not change.</string>
     <string name="settings_route_bar">Road ahead bar</string>
-    <string name="settings_route_bar_hint">A strip beside the map showing traffic and what is coming up on the rest of your route. Shows only what Vela actually knows: congestion, lights, stop signs, level crossings, speed bumps and surveillance cameras. Portrait only.</string>
+    <string name="settings_route_bar_hint">A strip on the right of the map showing traffic and what is coming up on your route: congestion, lights, stop signs, level crossings, speed bumps, cameras and fuel stations. Drag it to look further ahead, and tap a fuel station to add it as a stop. Portrait only.</string>
     <string name="settings_route_bar_hide_empty">Hide when nothing is ahead</string>
     <string name="settings_route_bar_hide_empty_hint">Hides the bar while the next 5 km have none of those.</string>
     <string name="settings_font">Font</string>
@@ -1707,6 +1707,7 @@
     <string name="nav_stop_offer_ahead">%1$s ahead</string>
     <!-- 1: how much the stop adds to the drive, already formatted ("4 min") -->
     <string name="nav_stop_offer_detour">+%1$s</string>
+    <string name="nav_stop_offer_no_price">Price unknown</string>
     <string name="settings_nav_tap_places">Tap places while driving (experiment)</string>
     <string name="settings_nav_tap_places_hint">While navigating, fuel, food and charging places stay on the map and tapping one offers it as a stop; a second tap adds it. Off by default, since nav hides places to keep the map readable. Turning this on also turns on Show places.</string>
     <string name="mapvm_start_from_here">Starting from where you are</string>

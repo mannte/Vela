@@ -741,7 +741,7 @@ internal class NavFramer {
             nowMs, mapWidthPx / d, mapHeightPx / d, topPx / d, (bottom / d).toFloat(),
             if (speedOn) NavChromeEdges.speedRightPx / d else 0f,
             if (speedOn) NavChromeEdges.speedTopPx / d else 0f,
-            if (fabTop > 0) mapWidthPx / d - NAV_FAB_COLUMN_DP.value else 0f,
+            if (fabTop > 0) mapWidthPx / d - NAV_FAB_COLUMN_DP.value - app.vela.ui.nav.NavRouteBar.insetDp.floatValue else 0f,
             if (fabTop > 0) (fabTop / d - COMPASS_STEP_DP).coerceAtLeast(1f) else 0f,
             NavFraming.ARROW_HALF_PX * app.vela.ui.PuckStyle.phoneScale() / d + NavFraming.MARGIN_DP.toFloat(),
             (belowPx / d + NavFraming.MARGIN_DP).toFloat(),

@@ -345,13 +345,13 @@ yield in a collision. The white ones yield to cameras, lights, stop signs and pl
 ### The road-ahead bar
 
 "Road ahead bar" (Settings > Navigation, off by default) draws the next `WINDOW_M = 5_000` m of
-the route as a strip on the left edge (`RouteBarStrip`). "Road ahead bar on the car screen" (off by
+the route as a strip on the right edge (`RouteBarStrip`), and the round buttons move in beside it. "Road ahead bar on the car screen" (off by
 default) draws it on the car screen beside the cards (`CarMapRenderer.drawRouteBar`), whatever the
 phone's switch says. Scaled to a whole long trip, everything
 nearby lands in one pixel. With under 400 m left the bar holds nothing. Once on, it stays up for
 the whole drive, an empty track included, so a bar the driver turned on never looks broken.
 "Hide when nothing is ahead" under it (off by default) hides it while the next 5 km hold no
-traffic, light, sign, crossing, hump or camera (`RouteBar.Model.shown`).
+traffic, light, sign, crossing, hump, camera or fuel station (`RouteBar.Model.shown`).
 
 - Congestion is painted on the track in amber, red and dark red.
 - Lights and stop signs sit on the track as the map's own glyphs, the light's housing and the
@@ -365,7 +365,19 @@ traffic, light, sign, crossing, hump or camera (`RouteBar.Model.shown`).
 - Marks within `PIN_MERGE_M = 60` m merge, and the kind that says most wins: limit drop, camera,
   crossing, hump, stop sign, light. A plate camera on a signal mast would otherwise hide behind the light.
 
-On the phone the bar is portrait only, since in landscape the left side is the chrome column.
+Drag the bar down to look further along the route, as far as the destination. The labels say which
+stretch you are looking at. The bar returns to the car after 10 seconds, or with a tap on the arrow
+at its foot.
+
+Blue pump badges are fuel stations. A station has to be within 1 km of the route and add no more
+than 4 minutes, as the open router prices it. Distance alone is no use here: a station across the
+motorway sits 50 m from your line and can cost a quarter of an hour. A tap opens a card with the
+minutes it adds and its price, and "Add stop" puts it in the drive. Prices exist for the US (Google)
+and the UK (the government's file); elsewhere the card says "Price unknown". The stations come from
+a downloaded region's places, read 10 km of route at a time, or from a Google search where no region
+is downloaded. The car screen's bar does not show them yet.
+
+On the phone the bar is portrait only, since landscape has no room for it beside the buttons.
 
 ### Whose stop sign it is
 

@@ -229,6 +229,13 @@ private val SPEED_BOX_LIFT_DP = 78.dp
  *  two cannot overlap, which is the only reason these are shared constants rather than literals. */
 internal val NAV_FAB_EDGE_DP = 16.dp
 internal val NAV_FAB_COLUMN_DP = 56.dp + NAV_FAB_EDGE_DP
+/** The drive's button column from the right edge: beside the route bar while that shows. */
+internal fun navFabEdge(): androidx.compose.ui.unit.Dp = NAV_FAB_EDGE_DP + app.vela.ui.nav.NavRouteBar.insetDp.floatValue.dp
+/** Beside the route bar the buttons would take the road name's room, so they stand over its line. */
+internal fun navFabLift(): androidx.compose.ui.unit.Dp = if (app.vela.ui.nav.NavRouteBar.insetDp.floatValue > 0f) 56.dp else 0.dp
+/** What the road name's pill keeps clear on the right: the route bar, else the button column. */
+internal fun navPillRight(): androidx.compose.ui.unit.Dp =
+    if (app.vela.ui.nav.NavRouteBar.insetDp.floatValue > 0f) app.vela.ui.nav.NavRouteBar.CLEAR else NAV_FAB_COLUMN_DP + 8.dp
 
 // The route chooser's body cap on short screens (issue #400): the map strip that must stay
 // visible between the endpoints card and the chooser, the chooser's own header (handle + mode
@@ -1238,22 +1245,9 @@ fun MapScreen(
         if (dpadMode && !mapTargetHidden) MapDpadTarget(state, vm, mapDpad, mapFocusRequester, mapEngagedState)
 
         // --- top overlay: nav banner while navigating, else search ----------
-        // Route bar (issue #228): the road ahead as a strip down the LEFT edge, opposite the
-        // right-edge FAB stack so it competes with nothing. Portrait only and never in PiP - issue
-        // #297 is already about landscape being crowded, and adding a permanent strip there would
-        // make that worse rather than better.
-        state.routeBar?.let { bar ->
-            if (state.navigating && !landscapeChrome && !pipUi && bar.shown(state.routeBarHideEmpty)) {
-                app.vela.ui.nav.RouteBarStrip(
-                    model = bar,
-                    hideEmpty = state.routeBarHideEmpty,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 8.dp)
-                        .fillMaxHeight(0.46f),
-                )
-            }
-        }
+        // Route bar (issue #228): the road ahead as a strip down the right edge, portrait only
+        // ([NavRouteBar]). Never in PiP: this whole tree is gone there.
+        app.vela.ui.nav.NavRouteBar.Host(state, vm, landscapeChrome, navBannerBottomPx, navBarClearance, Modifier.align(Alignment.TopEnd))
         // Current road, in a pill under the puck (issue #288) - Google's treatment. The road you
         // are ON is the one entered by the last maneuver you passed, which is what the banner's
         // shield already uses; prefer its ref ("US-23 S") and fall back to the street name.
@@ -1299,7 +1293,7 @@ fun MapScreen(
                             else Modifier.layout { measurable, constraints ->
                                 val gap = 8.dp.roundToPx()
                                 val left = (if (speedBoxRightPx.intValue > 0) speedBoxRightPx.intValue else 0) + gap
-                                val right = (NAV_FAB_COLUMN_DP + 8.dp).roundToPx()
+                                val right = navPillRight().roundToPx()
                                 val w = constraints.maxWidth
                                 val room = (w - left - right).coerceAtLeast(96.dp.roundToPx())
                                 val p = measurable.measure(constraints.copy(minWidth = 0, maxWidth = room))
@@ -1317,7 +1311,12 @@ fun MapScreen(
                         // pill can be any width and still sit centered, offset below the puck glyph
                         // rather than over it.
                         .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
+                            // The route bar takes the right edge: the name fits between it and the speed.
+                            val barRight = if (app.vela.ui.nav.NavRouteBar.insetDp.floatValue > 0f) navPillRight().roundToPx() else 0
+                            val placeable = measurable.measure(
+                                if (barRight == 0) constraints
+                                else constraints.copy(maxWidth = (windowWidthPx - barRight - speedBoxRightPx.intValue - 8.dp.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)),
+                            )
                             layout(placeable.width, placeable.height) {
                                 val at = puckScreen.at.value ?: Offset(constraints.maxWidth / 2f, 0f)
                                 val margin = 8.dp.roundToPx()
@@ -1325,7 +1324,7 @@ fun MapScreen(
                                 // the left column, and the label was pushed back into it, behind
                                 // the bar, while the car was out on the map.
                                 val origin = coordinates?.positionInWindow() ?: Offset.Zero
-                                val maxX = (windowWidthPx - placeable.width - margin).coerceAtLeast(margin)
+                                val maxX = (windowWidthPx - placeable.width - maxOf(margin, barRight)).coerceAtLeast(margin)
                                 val top = (at.y + PUCK_LABEL_GAP_PX).roundToInt()
                                 // Beside the speed readout, never under it: with large text the
                                 // readout is wide and the car low enough that a long name slid
@@ -1560,7 +1559,7 @@ fun MapScreen(
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
                     // Landscape: the bar is in the left column, so the buttons go to the bottom edge.
-                    .padding(end = NAV_FAB_EDGE_DP, bottom = if (landscapeChrome) 16.dp else navBarClearance)
+                    .padding(end = navFabEdge(), bottom = if (landscapeChrome) 16.dp else navBarClearance + navFabLift())
                     .popIn()
                     .onGloballyPositioned { navFabTopPx.intValue = it.boundsInWindow().top.toInt() },
             ) {
@@ -1781,15 +1780,7 @@ fun MapScreen(
                 }
                 app.vela.ui.nav.NavStopOffer(
                     name = cand.name,
-                    meta = listOfNotNull(
-                        cand.category,
-                        ahead?.let { stringResource(R.string.nav_stop_offer_ahead, formatDistance(it)) },
-                        // What the stop costs, once the check lands. Absent means the check is
-                        // still out, or the two figures were too close to claim a detour.
-                        state.navTapDetourMin?.let {
-                            stringResource(R.string.nav_stop_offer_detour, formatDuration(it * 60.0))
-                        },
-                    ).joinToString(" · "),
+                    meta = navStopOfferMeta(state, cand, ahead),
                     onAdd = vm::confirmNavTapStop,
                     onDismiss = vm::dismissNavTapStop,
                     onRemove = if (vm.navTapCandidateIsStop()) vm::removeNavTapStop else null,
@@ -4471,6 +4462,22 @@ private fun BoxScope.NavTurnBanner(
             },
     )
 }
+
+/** The line under the name on the in-drive stop card: the kind of place, how far ahead, what the
+ *  stop adds to the drive, and for a fuel station its price. */
+@Composable
+private fun navStopOfferMeta(state: MapUiState, cand: Place, ahead: Double?): String = listOfNotNull(
+    cand.category,
+    ahead?.let { stringResource(R.string.nav_stop_offer_ahead, formatDistance(it)) },
+    // What the stop costs: known already for a station from the route bar, else once the check
+    // lands. Absent means the check is still out, or the two figures were too close to claim a
+    // detour.
+    cand.detourSeconds?.let {
+        if (it < 30) stringResource(R.string.place_on_the_way)
+        else stringResource(R.string.nav_stop_offer_detour, formatDuration(it.toDouble()))
+    } ?: state.navTapDetourMin?.let { stringResource(R.string.nav_stop_offer_detour, formatDuration(it * 60.0)) },
+    cand.fuelPrice ?: if (state.navTapNoPrice) stringResource(R.string.nav_stop_offer_no_price) else null,
+).joinToString(" · ")
 
 /** The search entry page (recents, saved, Home/Work, suggestions, pickers). Split out of
  *  MapScreen on 2026-09-13 - see [BuildingDebugBadge]. */

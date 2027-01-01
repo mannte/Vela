@@ -3,6 +3,9 @@ package app.vela.ui.nav
 import app.vela.ui.icons.Sym
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollable
+import app.vela.ui.dpadHighlight
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,18 +43,47 @@ import app.vela.ui.formatDistance
  * much road the bar spans, so it reads as a scale rather than as decoration. The first cut of this
  * (2026-09-02) was a 10 dp strip with 3 dp colored ticks: technically the same information, and
  * unreadable in practice (user 2026-09-04).
+ *
+ * Fuel stations are pump badges, and a tap on one calls [onStop] with its id. A drag scrolls the
+ * bar: [onScroll] gets the meters of road the finger moved over and returns how many it used. While
+ * scrolled, the arrow's place holds a button back to the car ([onBack]) and the labels at both ends
+ * say how far ahead they are.
  */
 @Composable
-fun RouteBarStrip(model: RouteBar.Model, hideEmpty: Boolean, modifier: Modifier = Modifier) {
-    if (!model.shown(hideEmpty)) return
+fun RouteBarStrip(
+    model: RouteBar.Model,
+    onScroll: (Double) -> Double,
+    onBack: () -> Unit,
+    onStop: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scrolled = model.fromM > 0.0
+    val trackPx = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(1) }
+    val span = androidx.compose.runtime.rememberUpdatedState(model.spanM)
+    val scroll = androidx.compose.runtime.rememberUpdatedState(onScroll)
+    // A finger moving down pulls the road further on into view.
+    val scrollState = androidx.compose.foundation.gestures.rememberScrollableState { dy ->
+        val mPerPx = span.value / trackPx.intValue.coerceAtLeast(1)
+        if (mPerPx <= 0.0) 0f else (scroll.value(dy * mPerPx) / mPerPx).toFloat()
+    }
+    val stopLabel = androidx.compose.ui.res.stringResource(app.vela.R.string.cat_gas)
+    val backLabel = androidx.compose.ui.res.stringResource(app.vela.R.string.mapscreen_recenter)
     val track = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)
     val chip = MaterialTheme.colorScheme.surface
     val ink = MaterialTheme.colorScheme.onSurface
     val lightImage = androidx.compose.runtime.remember { app.vela.ui.map.trafficLightBitmap().asImageBitmap() }
     val stopImage = androidx.compose.runtime.remember { app.vela.ui.map.stopSignBitmap().asImageBitmap() }
-    Column(modifier.width(STRIP_W.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier
+            .width(STRIP_W.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(chip.copy(alpha = 0.72f))
+            .scrollable(scrollState, androidx.compose.foundation.gestures.Orientation.Vertical)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
-            if (model.reachesDestination) "" else formatDistance(model.spanM),
+            if (model.reachesDestination && !scrolled) "" else formatDistance(model.fromM + model.spanM),
             style = MaterialTheme.typography.labelSmall,
             color = ink.copy(alpha = 0.8f),
             maxLines = 1,
@@ -138,17 +170,43 @@ fun RouteBarStrip(model: RouteBar.Model, hideEmpty: Boolean, modifier: Modifier 
                         }
                     }
                 }
-                // The arrow, at the bottom of the track, where you are.
+                for (s in model.stops) {
+                    // The whole row takes the tap, so the target is bigger than the badge.
+                    Box(
+                        Modifier
+                            .size(width = STRIP_W.dp, height = TAP_H.dp)
+                            .dpadHighlight(RoundedCornerShape(12.dp))
+                            .clickable(onClickLabel = stopLabel) { onStop(s.id) }
+                            .span(s.at, s.at, kind = ROLE_STOP),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Box(
+                            Modifier
+                                .padding(start = 1.dp)
+                                .size(STOP_D.dp)
+                                .shadow(2.dp, RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(STOP_BLUE),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Sym.LocalGasStation, contentDescription = stopLabel, tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+                // The arrow, at the bottom of the track, where you are. Scrolled ahead it is the
+                // way back instead.
                 Box(
                     Modifier
                         .size(BADGE.dp)
+                        .then(if (scrolled) Modifier.clickable(onClick = onBack) else Modifier)
                         .shadow(2.dp, CircleShape)
                         .clip(CircleShape)
                         .background(chip)
                         .span(0.0, 0.0, kind = ROLE_PUCK),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Sym.Navigation, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+                    if (scrolled) Icon(Sym.KeyboardArrowDown, contentDescription = backLabel, tint = ink, modifier = Modifier.size(22.dp))
+                    else Icon(Sym.Navigation, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
                 }
             }) { measurables, constraints ->
                 val h = constraints.maxHeight
@@ -156,6 +214,7 @@ fun RouteBarStrip(model: RouteBar.Model, hideEmpty: Boolean, modifier: Modifier 
                 // The track runs from the arrow's center (bottom) to the top cap; badges center on it.
                 val inset = (BADGE.dp.roundToPx() / 2)
                 val trackH = (h - 2 * inset).coerceAtLeast(1)
+                trackPx.intValue = trackH
                 fun yAt(f: Double) = h - inset - (f * trackH).toInt()
                 val placed = measurables.map { m ->
                     val d = m.parentData as RouteBarSpan
@@ -171,17 +230,28 @@ fun RouteBarStrip(model: RouteBar.Model, hideEmpty: Boolean, modifier: Modifier 
                     }
                     Triple(p, d, d.kind)
                 }
-                val trackCx = TRACK_COL.dp.roundToPx() / 2
-                val badgeCx = TRACK_COL.dp.roundToPx() + 2.dp.roundToPx() + BADGE.dp.roundToPx() / 2
+                // The track on the screen's side, the badges toward the map.
+                val trackCx = w - TRACK_COL.dp.roundToPx() / 2
+                val badgeCx = (1 + STOP_D / 2).dp.roundToPx()
+                // A station steps up past a camera or a limit sign it would cover. Where they stand
+                // in a row it keeps its own place: past them all it would read as much farther on.
+                val badgeYs = placed.filter { it.third == ROLE_BADGE }.map { yAt(it.second.from) }.sortedDescending()
+                val clear = ((BADGE + STOP_D) / 2).dp.roundToPx()
+                fun stopY(f: Double): Int {
+                    var y = yAt(f)
+                    for (b in badgeYs) if (kotlin.math.abs(y - b) < clear) y = b - clear
+                    return if (yAt(f) - y > 2 * clear) yAt(f) else y
+                }
                 layout(w, h) {
                     for ((p, d, kind) in placed) {
-                        // Badges ride in their own lane to the right; the track, its congestion
+                        // Badges ride in their own lane on the left; the track, its congestion
                         // bands, the dots and the arrow stay in the track column.
-                        val cx = if (kind == ROLE_BADGE) badgeCx else trackCx
+                        val cx = when (kind) { ROLE_BADGE -> badgeCx; ROLE_STOP -> w / 2; else -> trackCx }
                         val x = (cx - p.width / 2).coerceAtLeast(0)
                         val y = when (kind) {
                             ROLE_TRACK -> inset
                             ROLE_BAND -> yAt(d.to)
+                            ROLE_STOP -> stopY(d.from) - p.height / 2
                             else -> yAt(d.from) - p.height / 2
                         }
                         p.place(x, y.coerceIn(0, (h - p.height).coerceAtLeast(0)))
@@ -189,10 +259,21 @@ fun RouteBarStrip(model: RouteBar.Model, hideEmpty: Boolean, modifier: Modifier 
                 }
             }
         }
+        if (scrolled) Text(
+            formatDistance(model.fromM),
+            style = MaterialTheme.typography.labelSmall,
+            color = ink.copy(alpha = 0.8f),
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.width(STRIP_W.dp).padding(top = 2.dp),
+        )
     }
 }
 
-private const val STRIP_W = 52 // the track column plus a badge lane beside it
+/** The strip's width, for what stands beside it. */
+internal const val ROUTE_BAR_W = 58f
+private const val STRIP_W = 58 // the track column plus a badge lane beside it
 private const val TRACK_COL = 26 // the track/dots/arrow column (a badge-wide column, so the arrow fits)
 private const val TRACK_W = 8
 private const val BADGE = 26
@@ -203,6 +284,10 @@ private const val ROLE_BAND = 1
 private const val ROLE_DOT = 2
 private const val ROLE_BADGE = 3
 private const val ROLE_PUCK = 4
+private const val ROLE_STOP = 5
+private const val STOP_D = 30   // a station's badge
+private const val TAP_H = 44    // and the height that takes the tap
+private val STOP_BLUE = Color(0xFF1967D2) // the map's own fuel icon color
 
 private fun congestionColor(level: Int): Color = when {
     level >= 3 -> Color(0xFF9C1C1C) // severe

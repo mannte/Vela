@@ -76,6 +76,8 @@ internal class NavController(
         fun clearSelection()
         fun neuralSynthFor(engineId: String?): PiperSynth?
         suspend fun nameIfNeeded(route: Route): Route
+        /** Fuel stations in the downloaded place packs, nearest to [at] first. */
+        suspend fun fuelInPacks(at: LatLng): List<app.vela.core.model.Place>
         suspend fun roadFeaturesCoverRoute(poly: List<LatLng>): MapViewModel.RoadCover
         fun sanePosition(here: LatLng, prev: LatLng?, lastSpeed: Float?, dt: Double, outlierStreak: IntArray): LatLng
         fun gateMeasuredSpeed(raw: Float, dt: Double): Float?
@@ -1364,6 +1366,33 @@ internal class NavController(
     private var routeBarMarks: List<Pair<app.vela.core.nav.RouteBar.Mark, Double>> = emptyList()
     private var routeBarTotalM: Double? = null // the polyline's own length, the axis the marks are measured on
 
+    /** The fuel stations on the bar, and how far past the car the driver has scrolled it. */
+    private val barPlaces = RouteBarPlaces(scope, dataSource, { host.fuelInPacks(it) }) { rebuildRouteBar() }
+    private var barAheadM = 0.0
+
+    fun routeBarPlace(id: String): app.vela.core.model.Place? = barPlaces.place(id)
+    suspend fun withFuelPrice(p: app.vela.core.model.Place) = barPlaces.priced(p)
+
+    /** The driver scrolled the bar to [aheadM] past the car: read the stations up to there. */
+    fun routeBarLookAhead(aheadM: Double) {
+        barAheadM = aheadM
+        rebuildRouteBar()
+    }
+
+    private fun rebuildRouteBar() {
+        val ns = navSession.state.value
+        if (_state.value.routeBarEnabled && _state.value.routeBar != null) updateRouteBar(ns)
+    }
+
+    private fun barModel(route: Route, traveledM: Double): app.vela.core.nav.RouteBar.Model {
+        // A train or a bus has no use for fuel, and neither has a walk or a bike ride.
+        if (_state.value.travelMode == TravelMode.DRIVE) barPlaces.want(route, traveledM, barAheadM)
+        return app.vela.core.nav.RouteBar.build(
+            app.vela.core.nav.RouteBar.Source(route, routeBarMarks, routeBarTotalM, barLimitDrops(route), barPlaces.stops),
+            traveledM,
+        )
+    }
+
     /** Recompute the route bar for this nav tick (see the call site for why the work is split). */
     private fun updateRouteBar(ns: app.vela.core.nav.NavSession.State) {
         val route = ns.route
@@ -1371,6 +1400,8 @@ internal class NavController(
             if (_state.value.routeBar != null || routeBarKey != null) {
                 routeBarKey = null
                 routeBarMarks = emptyList()
+                barPlaces.clear()
+                barAheadM = 0.0
                 _state.update { it.copy(routeBar = null) }
             }
             return
@@ -1420,13 +1451,15 @@ internal class NavController(
                     if (routeBarKey == key) {
                         routeBarMarks = marks
                         routeBarTotalM = cum.last()
-                        _state.update { it.copy(routeBar = app.vela.core.nav.RouteBar.build(route, ns.nav.traveledM, marks, totalM = routeBarTotalM, limitDrops = barLimitDrops(route))) }
+                        val model = barModel(route, ns.nav.traveledM)
+                        _state.update { it.copy(routeBar = model) }
                     }
                 }
             }
             return
         }
-        _state.update { it.copy(routeBar = app.vela.core.nav.RouteBar.build(route, ns.nav.traveledM, routeBarMarks, totalM = routeBarTotalM, limitDrops = barLimitDrops(route))) }
+        val model = barModel(route, ns.nav.traveledM)
+        _state.update { it.copy(routeBar = model) }
     }
 
     /** The limit drops for the bar: already in meters along the route, so they need no projection

@@ -296,8 +296,9 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   ahead it starts (looking 100 m to 1 km ahead), on the phone and the car screen.
 - Timed limits follow the clock, such as 100 by day and 130 at night on Dutch motorways. Online
   only for now.
-- "Road ahead bar" (off by default) is a strip with the traffic, lights, stop signs, crossings and
-  cameras still ahead. Once on, it stays up for the whole drive; "Hide when nothing is ahead"
+- "Road ahead bar" (off by default) is a strip on the right with the traffic, lights, stop signs,
+  crossings, cameras and fuel stations still ahead. Drag it to look further along the route. Tap a
+  fuel station to see the minutes it adds and its price, where one is known, and to add it as a stop. Once on, it stays up for the whole drive; "Hide when nothing is ahead"
   hides it while the next 5 km have none of them. "Road ahead bar on the car screen" (off by
   default, under Settings > Android Auto) shows it on the car screen too, beside the car's cards,
   whatever the phone's switch says.

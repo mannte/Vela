@@ -31,6 +31,27 @@ object RouteBar {
      *  new limit a [Mark.LIMIT_DROP] shows, null for every other kind. */
     data class Pin(val kind: Mark, val at: Double, val limitKmh: Double? = null)
 
+    /** A place to stop at, [atM] meters along the route. [id] is the place's own, so a tap on its
+     *  badge finds it again; [detourS] is the driving time it adds, null when it is not known. */
+    data class Stop(val id: String, val atM: Double, val detourS: Int? = null)
+
+    /** One [Stop] placed on the bar, as a fraction of the window like a [Pin]. */
+    data class StopPin(val id: String, val at: Double)
+
+    /** All the bar is drawn from, for the whole route. The driver can look further ahead than the
+     *  window at the car, so the strip builds its own model from this while it is scrolled. */
+    data class Source(
+        val route: Route,
+        val marks: List<Pair<Mark, Double>> = emptyList(),
+        val totalM: Double? = null,
+        val limitDrops: List<LimitDrops.Drop> = emptyList(),
+        val stops: List<Stop> = emptyList(),
+    ) {
+        /** How far past the car the window can start: until its top is the destination. */
+        fun maxAheadM(traveledM: Double, windowM: Double = WINDOW_M): Double =
+            ((totalM?.takeIf { it > 0.0 } ?: route.distanceMeters) - traveledM - windowM).coerceAtLeast(0.0)
+    }
+
     data class Model(
         val bands: List<Band>,
         val pins: List<Pin>,
@@ -39,8 +60,13 @@ object RouteBar {
         /** True when the window reaches the end of the route, so the top of the bar is the
          *  destination and can be capped as such rather than implying more road. */
         val reachesDestination: Boolean,
+        val stops: List<StopPin> = emptyList(),
+        /** Meters from the car to the bottom of the bar: 0 unless the driver scrolled ahead. */
+        val fromM: Double = 0.0,
+        /** What the model was built from, for a strip that scrolls; null where nothing does. */
+        val source: Source? = null,
     ) {
-        val isEmpty: Boolean get() = bands.isEmpty() && pins.isEmpty()
+        val isEmpty: Boolean get() = bands.isEmpty() && pins.isEmpty() && stops.isEmpty()
 
         /** Whether the strip draws: always, unless [hideEmpty] (Settings > Navigation, "Hide when
          *  nothing is ahead") and the window holds no congestion and no mark. */
@@ -50,6 +76,10 @@ object RouteBar {
     /** Marks closer together than this along the route collapse into one, so a junction with a
      *  light and a stop line does not stack two glyphs on the same pixel. */
     private const val PIN_MERGE_M = 60.0
+
+    /** Places to stop at closer together than this show as one badge, the one that costs the least
+     *  time: at 5 km to the bar two badges nearer than this cover each other. */
+    const val STOP_MERGE_M = 500.0
 
     /** Below this the bar would be a sliver of noise; the banner already covers the last stretch. */
     private const val MIN_REMAINING_M = 400.0
@@ -85,6 +115,7 @@ object RouteBar {
      * already behind you, or past the destination, is dropped rather than clamped to an end - a
      * pin pinned at your own position reads as "right here" and would be a lie.
      * [limitDrops] are the speed limit drops ahead ([LimitDrops.find]), already in route meters.
+     * [aheadM] starts the window that far past the car, held so it never runs over the destination.
      */
     fun build(
         route: Route,
@@ -93,16 +124,20 @@ object RouteBar {
         windowM: Double = WINDOW_M,
         totalM: Double? = null,
         limitDrops: List<LimitDrops.Drop> = emptyList(),
+        stops: List<Stop> = emptyList(),
+        aheadM: Double = 0.0,
     ): Model {
         // The polyline's own length when the caller has it: traveledM and the marks are both
         // measured along the polyline, while Route.distanceMeters is the router's figure, and a
         // few percent between them shifted bands against pins and stood the bar down early.
         val total = totalM?.takeIf { it > 0.0 } ?: route.distanceMeters
-        val done = traveledM.coerceIn(0.0, total)
-        val remaining = total - done
+        val car = traveledM.coerceIn(0.0, total)
+        val remaining = total - car
         if (remaining < MIN_REMAINING_M) return Model(emptyList(), emptyList(), remaining, true)
 
         // The bar covers the next [windowM] of road, or the rest of the trip when that is nearer.
+        val from = aheadM.coerceIn(0.0, (remaining - windowM).coerceAtLeast(0.0))
+        val done = car + from
         val end = minOf(total, done + windowM)
         val span = end - done
         val reaches = end >= total - 1.0
@@ -134,6 +169,22 @@ object RouteBar {
             }
             .map { (kind, m, kmh) -> Pin(kind, frac(m), kmh) }
 
-        return Model(bands, pins, span, reaches)
+        val places = stops
+            .filter { it.atM > done && it.atM <= end }
+            .sortedBy { it.atM }
+            .fold(mutableListOf<Stop>()) { acc, s ->
+                val last = acc.lastOrNull()
+                if (last == null || s.atM - last.atM >= STOP_MERGE_M) acc += s
+                else if ((s.detourS ?: Int.MAX_VALUE) < (last.detourS ?: Int.MAX_VALUE)) acc[acc.lastIndex] = s
+                acc
+            }
+            .map { StopPin(it.id, frac(it.atM)) }
+
+        return Model(bands, pins, span, reaches, places, from)
     }
+
+    /** [build] from a [Source]. */
+    fun build(source: Source, traveledM: Double, aheadM: Double = 0.0): Model =
+        build(source.route, traveledM, source.marks, totalM = source.totalM, limitDrops = source.limitDrops, stops = source.stops, aheadM = aheadM)
+            .copy(source = source)
 }

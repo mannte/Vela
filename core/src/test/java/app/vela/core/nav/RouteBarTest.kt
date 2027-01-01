@@ -146,4 +146,46 @@ class RouteBarTest {
         assertTrue("the top of the bar is the destination", m.reachesDestination)
         assertEquals(0.5, m.bands[0].from, 0.001)
     }
+
+    // --- looking ahead, and places to stop at ---
+
+    private fun source(vararg stops: RouteBar.Stop, distanceM: Double = 100_000.0) =
+        RouteBar.Source(route(distanceM, listOf(TrafficSpan(2, 21_000.0, 1_000.0))), stops = stops.toList())
+
+    @Test fun `scrolled ahead the bar shows the road from there`() {
+        val src = source(RouteBar.Stop("a", 2_500.0), RouteBar.Stop("b", 22_500.0))
+        val here = RouteBar.build(src, traveledM = 0.0)
+        assertEquals(listOf("a"), here.stops.map { it.id })
+        assertEquals(0.5, here.stops[0].at, 0.001)
+        assertEquals(0.0, here.fromM, 0.0)
+        assertEquals("the jam 21 km on is not in view", 0, here.bands.size)
+
+        val ahead = RouteBar.build(src, traveledM = 0.0, aheadM = 20_000.0)
+        assertEquals(listOf("b"), ahead.stops.map { it.id })
+        assertEquals(20_000.0, ahead.fromM, 0.1)
+        assertEquals(0.2, ahead.bands[0].from, 0.001)
+        assertEquals("the strip can build its own view from it", src, ahead.source)
+    }
+
+    @Test fun `the bar scrolls no further than the destination`() {
+        val src = source()
+        assertEquals(85_000.0, src.maxAheadM(traveledM = 10_000.0), 0.1)
+        val m = RouteBar.build(src, traveledM = 10_000.0, aheadM = 500_000.0)
+        assertEquals(85_000.0, m.fromM, 0.1)
+        assertTrue(m.reachesDestination)
+        assertEquals("nothing to scroll in the last stretch", 0.0, src.maxAheadM(traveledM = 97_000.0), 0.0)
+    }
+
+    @Test fun `of two stations close together the one that costs less time shows`() {
+        val m = RouteBar.build(
+            source(RouteBar.Stop("far", 2_000.0, 200), RouteBar.Stop("near", 2_300.0, 20), RouteBar.Stop("unknown", 2_350.0), RouteBar.Stop("next", 3_000.0, 90)),
+            traveledM = 0.0,
+        )
+        assertEquals(listOf("near", "next"), m.stops.map { it.id })
+    }
+
+    @Test fun `a station keeps the bar up with hide-when-empty on`() {
+        assertTrue(RouteBar.build(source(RouteBar.Stop("a", 2_500.0)), traveledM = 0.0).shown(hideEmpty = true))
+        assertTrue("one already passed does not", !RouteBar.build(source(RouteBar.Stop("a", 2_500.0)), traveledM = 3_000.0).shown(hideEmpty = true))
+    }
 }

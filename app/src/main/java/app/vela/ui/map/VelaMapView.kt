@@ -1083,7 +1083,7 @@ fun VelaMapView(
     // 2026-09-19). Step the compass in by the column's width so the two cannot meet, whatever the
     // stack currently holds.
     // The drive compass under the drive's column: a 48 dp view whose center is on the buttons' line.
-    val compassRightPx = with(density) { (if (navMode && navFabTopPx.intValue > 0) MAP_BUTTON_CENTER_DP - 24.dp else if (navMode && landscapeNow) 8.dp + NAV_FAB_COLUMN_DP else 8.dp).roundToPx() }
+    val compassRightPx = with(density) { (if (navMode && navFabTopPx.intValue > 0) MAP_BUTTON_CENTER_DP - 24.dp + app.vela.ui.nav.NavRouteBar.insetDp.floatValue.dp else if (navMode && landscapeNow) 8.dp + NAV_FAB_COLUMN_DP else 8.dp).roundToPx() }
     // Browsing, the zoom buttons ("Prefer buttons over swipes", or a D-pad) stand over the
     // bottom-right stack, and higher still while results are minimized. On a screen too short for
     // them and the compass (a landscape phone), the compass moves one column in, beside them. The

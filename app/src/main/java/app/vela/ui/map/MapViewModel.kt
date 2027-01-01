@@ -255,6 +255,8 @@ data class MapUiState(
     // Bumped by every offer, including a second tap on the same place: the card's countdown keys
     // on it, and an unchanged candidate would otherwise leave the old clock running.
     val navTapOfferTick: Int = 0,
+    // A fuel station offered from the route bar was looked up and lists no price.
+    val navTapNoPrice: Boolean = false,
     val buildingOverlays: List<String> = emptyList(), // full pmtiles:// URIs (file:// downloaded / https:// streamed for the view)
     val addressOverlays: List<String> = emptyList(), // pmtiles:// URIs streamed for house-number labels (OpenAddresses)
                                                       // .pmtiles — rendered beneath OSM to fill gaps
@@ -645,6 +647,8 @@ class MapViewModel @Inject constructor(
         override fun clearSpeedLimit() = this@MapViewModel.clearSpeedLimit()
         override fun clearSelection() = this@MapViewModel.clearSelection()
         override fun neuralSynthFor(engineId: String?): PiperSynth? = this@MapViewModel.neuralSynthFor(engineId)
+        override suspend fun fuelInPacks(at: LatLng): List<Place> =
+            runCatching { offlinePoiStore.search("gas station", at, limit = 100) }.getOrDefault(emptyList())
         override suspend fun nameIfNeeded(route: Route): Route = this@MapViewModel.nameIfNeeded(route)
         override suspend fun roadFeaturesCoverRoute(poly: List<LatLng>): RoadCover = this@MapViewModel.roadFeaturesCoverRoute(poly)
         override fun sanePosition(here: LatLng, prev: LatLng?, lastSpeed: Float?, dt: Double, outlierStreak: IntArray): LatLng =
@@ -7693,8 +7697,36 @@ class MapViewModel @Inject constructor(
     /** Offer the tapped place as a stop and start pricing the detour. The card shows at once;
      *  the minutes land when the check comes back, so a slow answer never delays the offer. */
     private fun offerNavTapStop(p: Place) {
-        _state.update { it.copy(navTapCandidate = p, navTapDetourMin = null, navTapOfferTick = it.navTapOfferTick + 1) }
+        _state.update { it.copy(navTapCandidate = p, navTapDetourMin = null, navTapNoPrice = false, navTapOfferTick = it.navTapOfferTick + 1) }
         priceNavTapDetour(p)
+    }
+
+    /** The driver scrolled the route bar to [aheadM] past the car. */
+    fun routeBarLookAhead(aheadM: Double) = nav.routeBarLookAhead(aheadM)
+
+    /** A tap on a fuel station on the route bar: the same card as a tapped place. The bar already
+     *  asked the router what the station adds, so that shows at once; the price is looked up now,
+     *  for this one station. */
+    fun offerRouteBarStop(id: String) {
+        val p = nav.routeBarPlace(id) ?: return
+        navTapDetourJob?.cancel()
+        _state.update {
+            it.copy(
+                navTapCandidate = p, navTapDetourMin = null, navTapNoPrice = false,
+                navTapOfferTick = it.navTapOfferTick + 1,
+            )
+        }
+        if (p.detourSeconds == null) priceNavTapDetour(p)
+        navTapPriceJob?.cancel()
+        if (p.fuelPrice != null) return
+        navTapPriceJob = viewModelScope.launch {
+            val found = nav.withFuelPrice(p)
+            val priced = runCatching { UkFuelPrices.fill(appContext, http, listOf(found)) }.getOrNull()?.firstOrNull() ?: found
+            _state.update {
+                if (it.navTapCandidate?.id != p.id) it
+                else it.copy(navTapCandidate = priced, navTapNoPrice = priced.fuelPrice == null)
+            }
+        }
     }
 
     /** One route through the candidate, compared with the drive's own live remaining time. The
@@ -7749,6 +7781,8 @@ class MapViewModel @Inject constructor(
     private fun clearNavTapStop() {
         navTapDetourJob?.cancel()
         navTapDetourJob = null
+        navTapPriceJob?.cancel()
+        navTapPriceJob = null
         _state.update { it.copy(navTapCandidate = null, navTapDetourMin = null) }
     }
 
@@ -11722,6 +11756,7 @@ class MapViewModel @Inject constructor(
     private var controlsJob: Job? = null
     // The in-drive stop card's detour check. Cancelled by a newer tap, the confirm and the dismiss.
     private var navTapDetourJob: Job? = null
+    private var navTapPriceJob: Job? = null
     private var controlsBox: DoubleArray? = null // [s,w,n,e] of the last fetched (padded) box
     private var flockBox: DoubleArray? = null
     private var flockRoutesKey = 0 // which routes the camera layer was last filtered to (0 = none)
