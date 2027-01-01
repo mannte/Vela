@@ -427,6 +427,9 @@ Each says what a check would look at. Take one off the list when it has been see
   drive: a freeway exit with a downloaded region (the exit lane appears where it begins), an exit
   then a keep on the ramp, and whether the drawn road, wider than the real one, reads
   well beside a parallel road.
+- The whole crossing before a turn (SPEC 10.2, Whole crossings, dial `lanesCrossings`): unit tests and
+  crossings of a downloaded region drawn at the desk. Not yet seen on a real drive, or where
+  traffic drives on the left.
 - The camera showing the destination over the last 700 m with Zoom to the next turn off (SPEC 4.7,
   dial `arriveFrameM`): a simulated drive on the phone. Not yet seen on the car screen.
 - A faster route in green on the drive's map, with its lanes and the time it saves (SPEC 10.2,
@@ -442,12 +445,12 @@ Each says what a check would look at. Take one off the list when it has been see
 
 - The minutes beside a jam on the route bar (SPEC 10.2, `JamDelays`): unit tests
   and a recorded reply. Not yet seen on a real drive through a jam.
-- The speed sign by the country the car is in (SPEC 4.7, dial `speedSignByPlace`): unit tests and a
-  simulated drive. Not yet seen on a real border crossing.
-
 - Miles or kilometers by country (SPEC 4.7, dial `unitsByPlace`), the wider view in slow motorway
   traffic (dial `freewayZoomKmh`) and no exit where Google stays on the freeway (SPEC 4.2, dial
   `googleNoExit`): unit tests and simulated drives. Not yet seen on a real drive.
+- The speed sign by the country the car is in (SPEC 4.7, dial `speedSignByPlace`): unit tests and a
+  simulated drive. Not yet seen on a real border crossing.
+
 #### Leaving a lot, and re-checks
 
 - A re-check that only has better street names or lanes keeps the drive on its roads, and one that

@@ -263,6 +263,8 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         val sides = ArrayList<app.vela.core.nav.LaneProfile.SideRoad>()
         val nodesSeen = HashSet<Long>()
         val cum = app.vela.core.nav.RouteProjection.cumulative(polyline)
+        val turns = app.vela.core.nav.Crossings.turns(polyline, cum, samples)
+        val crossings = ArrayList<app.vela.core.nav.Crossing>()
         var last: LaneCand? = null
         // A block at a time, so a long route does not hold all its roads at once.
         for (block in samples.chunked(LANE_BLOCK)) {
@@ -282,11 +284,14 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
                 val c = cands[i].getOrNull(picked[i])
                 last = c
                 reads.add(c?.read)
+                for (m in turns) if (c != null && m >= smp.m - app.vela.core.nav.LaneProfiles.STEP_M / 2 && m < smp.m + app.vela.core.nav.LaneProfiles.STEP_M / 2) {
+                    runCatching { synchronized(routeLock) { crossing(ctxs[i]!!, c, polyline, cum, m) } }.getOrNull()?.let { crossings += it }
+                }
                 if (c == null || c.seg.road.oneway == 0) continue
                 runCatching { synchronized(routeLock) { sideRoadsNear(ctxs[i]!!, c.seg, smp, polyline, cum, nodesSeen, sides) } }
             }
         }
-        return app.vela.core.nav.LaneProfiles.build(samples, reads, sideRoads = sides)
+        return app.vela.core.nav.LaneProfiles.build(samples, reads, sideRoads = sides, crossings = crossings)
     }
 
     /** The roads at [smp] that run the route's way. One lookup per hold of the lock, so the speed
@@ -333,6 +338,71 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
 
     private fun RouteDataObject.at(k: Int) = LatLng(net.osmand.util.MapUtils.get31LatitudeY(getPoint31YTile(k)), net.osmand.util.MapUtils.get31LongitudeX(getPoint31XTile(k)))
     private fun RouteDataObject.node(k: Int) = (getPoint31XTile(k).toLong() shl 31) or getPoint31YTile(k).toLong()
+
+    /** The crossing the route turns at, [atM] along it, with the lanes of all its streets; null where
+     *  the map lacks any of them. Nodes this close to the corner that the roads between them join are
+     *  one crossing, as where a divided street is crossed. Under [routeLock]. */
+    private fun crossing(ctx: RoutingContext, on: LaneCand, polyline: List<LatLng>, cum: DoubleArray, atM: Double): app.vela.core.nav.Crossing? {
+        val corner = app.vela.core.nav.RouteProjection.pointAt(polyline, cum, atM)
+        val at = HashMap<Long, List<Pair<RouteDataObject, Int>>>()
+        fun roads(r: RouteDataObject, k: Int) = at.getOrPut(r.node(k)) {
+            val out = ArrayList<Pair<RouteDataObject, Int>>()
+            var s = ctx.loadRouteSegment(r.getPoint31XTile(k), r.getPoint31YTile(k), 0)
+            while (s != null) { if (s.road.getHighway() in STREETS) out += s.road to s.segmentStart.toInt(); s = s.next }
+            out.distinctBy { it.first.id to it.second }
+        }
+        fun ways(l: List<Pair<RouteDataObject, Int>>) = l.sumOf { (r, k) -> (if (k > 0) 1 else 0) + (if (k < r.pointsLength - 1) 1 else 0) }
+        // Every road within reach of the corner, over the nodes near it.
+        val seen = HashSet<Long>()
+        val nodes = LinkedHashMap<Long, LatLng>()
+        var front = listOf(on.seg.road)
+        while (front.isNotEmpty()) {
+            val next = ArrayList<RouteDataObject>()
+            for (r in front) if (seen.add(r.id)) {
+                for (k in 0 until r.pointsLength) if (r.at(k).distanceTo(corner) <= CROSSING_M) {
+                    val l = roads(r, k)
+                    if (ways(l) >= 3) nodes[r.node(k)] = r.at(k)
+                    l.mapTo(next) { it.first }
+                }
+            }
+            front = next
+        }
+        if (nodes.isEmpty()) return null
+        val center = app.vela.core.nav.Crossings.middle(nodes.values.toList())
+        val out = ArrayList<app.vela.core.nav.Crossing.Way>()
+        for (id in nodes.keys) for ((r, k) in at[id].orEmpty()) for (d in listOf(-1, 1)) {
+            if (k + d !in 0 until r.pointsLength) continue
+            if (r.roundabout()) return null
+            val line = arm(r, k, d, nodes.keys, center, ::roads) ?: continue
+            val (f, b) = app.vela.core.nav.Crossings.lanes(r.oneway == 0) { r.getValue(it) } ?: return null
+            // A one-way road's lanes run with its traffic, which can be against its points.
+            val ahead = if (r.oneway == -1) b else f
+            val against = if (r.oneway == -1) f else b
+            out += app.vela.core.nav.Crossing.Way(line, lanesIn = if (d > 0) against else ahead, lanesOut = if (d > 0) ahead else against)
+        }
+        return app.vela.core.nav.Crossings.of(out, center, polyline, cum, atM, on.read.leftSide)
+    }
+
+    /** From node [from] of [road] outward ([dir] 1 or -1 along its points) over the roads that carry
+     *  it on, for [CROSSING_ARM_M]; null when it runs to another of the crossing's [nodes], or ends
+     *  before it is clear of it. */
+    private fun arm(road: RouteDataObject, from: Int, dir: Int, nodes: Set<Long>, center: LatLng, roads: (RouteDataObject, Int) -> List<Pair<RouteDataObject, Int>>): List<LatLng>? {
+        val line = arrayListOf(road.at(from))
+        var r = road; var k = from; var d = dir; var m = 0.0
+        while (m < CROSSING_ARM_M) {
+            if (k + d !in 0 until r.pointsLength) {
+                val brg = line[line.size - 2].bearingTo(line.last())
+                val on = roads(r, k).filter { it.first.id != r.id }.flatMap { (o, q) -> listOf(-1, 1).filter { q + it in 0 until o.pointsLength }.map { Triple(o, q, it) } }
+                    .minByOrNull { (o, q, e) -> kotlin.math.abs((line.last().bearingTo(o.at(q + e)) - brg + 540.0) % 360.0 - 180.0) } ?: break
+                r = on.first; k = on.second; d = on.third
+            }
+            k += d
+            if (r.node(k) in nodes) return null
+            m += line.last().distanceTo(r.at(k))
+            line += r.at(k)
+        }
+        return line.takeIf { it.last().distanceTo(center) > CROSSING_M }
+    }
 
     /** The one-way roads at a node of the road graph, each with its point there. Under [routeLock]. */
     private fun roadsAt(ctx: net.osmand.router.RoutingContext, road: RouteDataObject, k: Int): List<Pair<RouteDataObject, Int>> {
@@ -720,6 +790,14 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         const val LIMIT_SNAP_M = 25.0 // a fix farther than this from any road is off the network (a lot, a driveway)
         /** A road farther than this from a route sample is not the road it drives, meters. */
         const val LANE_SNAP_M = 12.0
+        /** The nodes of one crossing lie this close to the corner, and its streets are followed this far. */
+        const val CROSSING_M = 35.0
+        const val CROSSING_ARM_M = 110.0
+        /** The roads that count as a crossing's streets; a driveway or a cycle path does not. */
+        val STREETS = setOf(
+            "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link",
+            "tertiary", "tertiary_link", "unclassified", "residential", "living_street", "road",
+        )
         /** A sample looks for side roads at the road's nodes this near it: half a step along, and
          *  the snap distance across. */
         const val SIDE_NODE_M = 20.0

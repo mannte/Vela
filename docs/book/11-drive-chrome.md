@@ -134,8 +134,11 @@ across at freeway zoom. The surface is opaque and hides the map's own road, so t
 to line up. The route and your arrow run down the lane to be in: of the blue lanes, the one on the
 side of the turn after this one when that follows soon, else the rightmost (the leftmost where
 traffic drives on the left). Each lane keeps its place from where it begins to where it ends. Before a
-real left or right turn the map draws no lanes and the card's arrows say it: the map data has no
-lanes for a whole crossing, and one arm of it alone reads wrong. An
+real left or right turn the map draws the whole crossing, where it has the lanes of every street
+there: the other streets with their lanes, the oncoming lanes, the stop lines, and the blue path from
+your lane into the nearest lane of the next street. When another turn follows soon the blue then moves
+over to the lane for that one. With any street's lanes missing it draws none, and the card's arrows
+say it, because one arm of a crossing alone reads wrong. An
 exit lane opens at the outer edge, runs along beside the road and bends away at its exit, with a
 thick block marking between it and your lanes. Where a second exit lane is added, the first keeps
 to the outside and the new one opens between it and the road. A slip road comes in the same way. At the split

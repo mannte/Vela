@@ -181,7 +181,7 @@ object LaneProfiles {
 
     /** Stretches from [samples] and their [reads] (null where no road was found). A sample
      *  stands for the [STEP_M] around it. A read with neither a count nor markings is a gap. */
-    fun build(samples: List<Sample>, reads: List<Read?>, step: Double = STEP_M, sideRoads: List<LaneProfile.SideRoad> = emptyList()): LaneProfile? {
+    fun build(samples: List<Sample>, reads: List<Read?>, step: Double = STEP_M, sideRoads: List<LaneProfile.SideRoad> = emptyList(), crossings: List<Crossing> = emptyList()): LaneProfile? {
         val out = ArrayList<LaneProfile.Stretch>()
         var cur: LaneProfile.Stretch? = null
         var missed = 0
@@ -207,7 +207,7 @@ object LaneProfiles {
             missed = 0
         }
         cur?.let(out::add)
-        return if (out.isEmpty()) null else LaneProfile(out, sideRoads.sortedBy { it.atM }, roads(samples, reads, step))
+        return if (out.isEmpty()) null else LaneProfile(out, sideRoads.sortedBy { it.atM }, roads(samples, reads, step), crossings)
     }
 
     /** What kind of road the [samples] are on, equal neighbors as one. */

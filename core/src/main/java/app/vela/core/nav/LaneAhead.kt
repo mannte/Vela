@@ -67,6 +67,8 @@ object LaneAhead {
         val sideRoads: Boolean = true,
         /** Draw the lanes on the map before a real turn too, not only before a fork or an exit. */
         val atTurns: Boolean = false,
+        /** Draw the whole crossing before a turn where the map has the lanes of all its streets. */
+        val crossings: Boolean = true,
     ) {
         companion object {
             fun current(): Dials {
@@ -87,6 +89,7 @@ object LaneAhead {
                     bandOutM = c.tune("lanesBandOutM", BAND_OUT_M).coerceIn(0.0, 3000.0),
                     sideRoads = c.tune("lanesSideRoads", 1.0) >= 0.5,
                     atTurns = c.tune("lanesAtTurns", 0.0) >= 0.5,
+                    crossings = c.tune("lanesCrossings", 1.0) >= 0.5,
                 )
             }
         }
@@ -336,7 +339,10 @@ object LaneAhead {
  * [sideRoads]: the one-way roads that leave it or join it on the way, in order. [roads]: what
  * kind of road it is, by stretch, with gaps where the map did not say.
  */
-class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList(), val roads: List<RoadStretch> = emptyList()) {
+class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList(), val roads: List<RoadStretch> = emptyList(), val crossings: List<Crossing> = emptyList()) {
+    /** The crossing with every street's lanes known that the route turns at near [m], null for none. */
+    fun crossingAt(m: Double): Crossing? = crossings.filter { kotlin.math.abs(it.atM - m) <= CROSSING_M }.minByOrNull { kotlin.math.abs(it.atM - m) }
+
     /** A motorway, or a trunk road as fast as one; another fast road; any other. */
     enum class Road { MOTORWAY, FAST, OTHER }
 
@@ -350,16 +356,16 @@ class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = 
      *  already read as the road taken. */
     fun roadBefore(m: Double): Road? = roadAt(m - AT_JUNCTION_M)?.road
 
+    /** Whether the route is on a motorway at [m] and stays on one for the next [MOTORWAY_ON_M]: the
+     *  end of a ramp, with its light or turn, is not. */
+    fun onMotorway(m: Double): Boolean = roadAt(m)?.road == Road.MOTORWAY && (motorwayShare(m, m + MOTORWAY_ON_M) ?: 0.0) > 0.9
+
     /** The part of the road from [fromM] to [toM] that is motorway, 0 to 1; null with none of it known. */
     fun motorwayShare(fromM: Double, toM: Double): Double? {
         fun over(r: RoadStretch) = (minOf(r.toM, toM) - maxOf(r.fromM, fromM)).coerceAtLeast(0.0)
         if (toM <= fromM || roads.sumOf(::over) <= 0.0) return null
         return roads.filter { it.road == Road.MOTORWAY }.sumOf(::over) / (toM - fromM)
     }
-    /** Whether the route is on a motorway at [m] and stays on one for the next [MOTORWAY_ON_M]: the
-     *  end of a ramp, with its light or turn, is not. */
-    fun onMotorway(m: Double): Boolean = roadAt(m)?.road == Road.MOTORWAY && (motorwayShare(m, m + MOTORWAY_ON_M) ?: 0.0) > 0.9
-
 
     /**
      * A one-way road that leaves the route [atM] meters along it, or [joins] it there, on the
@@ -396,6 +402,9 @@ class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = 
 
     private companion object {
         const val AT_JUNCTION_M = 60.0
+        /** A step can sit this far from the corner its crossing has on the line. */
+        const val CROSSING_M = 25.0
+        const val MOTORWAY_ON_M = 300.0
     }
 
     /** Lanes in a row from the [side] edge whose every arrow points that way. */

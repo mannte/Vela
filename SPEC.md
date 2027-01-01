@@ -11375,10 +11375,29 @@ real turns to the card (below).
   past a junction with nothing near ahead the drawing stays until 150 m past it
   (`LaneBand.passing`), with the camera back at its own zoom: a step ends where the map splits the
   road, and the lanes part on the ground later.
-- Before a real turn (left, right, sharp or a U-turn) the map draws no lanes (`LaneBand.drawn`): the
-  card's arrows say it, and the lanes of one arm of a crossing without the rest of it read wrong.
-  OpenStreetMap has no lanes for a whole crossing. With dial `lanesAtTurns` they are drawn, and the
-  lanes that do not turn end at the corner.
+- Whole crossings (`Crossings`, `CrossingBand`, dial `lanesCrossings`): before a real turn (left,
+  right or sharp) the map draws lanes only where OpenStreetMap has the lanes of every street of that
+  crossing. With any of them missing it draws none, and the card's arrows say it: the lanes of one
+  arm of a crossing without the rest of it read wrong. A U-turn never has them. Dial `lanesAtTurns`
+  draws the lanes before any turn, and those that do not turn end at the corner.
+  - `ObfRouteEngine.crossing` reads it where the line turns 45 degrees or more. The nodes within 35 m
+    of the corner where three or more ways meet are one crossing, so a divided street crossed in two
+    steps is one. Each road that leaves them is followed for 110 m. Service roads, paths and
+    roundabouts do not count. Roads that run off within 25 degrees of each other are one street, of
+    two carriageways at most.
+  - A street's lanes are known on a one-way road with `lanes` or `turn:lanes`, and on a two-way one
+    with both ways tagged, with one way and the total, or with `lanes=2`.
+  - The route's own lanes stop where the streets are clear of each other, at least 15 m before the
+    corner, and go on as far past it. Between them only the blue is theirs, over the crossing's
+    surface. The other streets, with their lanes, curbs and stop lines, are drawn for 90 m, fading out
+    over the last 50 m, and so are the oncoming lanes of the route's two streets. All of them are
+    drawn as wide as the route's lanes (`lanesBandScaleCity`), and moved over together so that the
+    line runs in the blue lane both before and after the turn. Carriageways that would then overlap
+    are set apart.
+  - The blue goes from the lanes to use into as many lanes of the street taken, counted from the side
+    the route turns to. It keeps to them for 30 m, and then moves over for a decision that follows
+    within `lanesNowCityM` and is drawn too. Otherwise the lanes end 150 m past the crossing, or 15 m
+    before a next turn that has none to show.
 - At the split the road not taken is such a side road, and the lanes that lead to it run on along
   it; where the map has none there they fall away over 80 m (40 m). The band goes on along the line
   and then narrows onto it. Where the map stops giving a lane count before the junction, the
@@ -13245,6 +13264,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `fitFlipDeg` | 60 (`StepFit.FLIP_DEG`) | 0 (off), else 30 to 179 | remote+adb | `StepFit.kt` | a bare turn with no bend its way, on a bend the other way this sharp within 20 m, takes the line's side instead of being dropped (4.2, Steps on the line); 0 turns it off |
 | `fixLead` | 1 | switch | remote+adb | `VelaMapView.kt` | carries each fix forward by its age along its course (`FixAge`); 0 takes it as it is |
 | `freeFusedOff` | 0 | switch | remote+adb | `FreeFused.kt` | 1 steers guidance by the fix as it came instead of FreeFused (4.6) |
+| `freewayZoomKmh` | 80 (`LaneGuide.FREEWAY_ZOOM_KMH`) | 0 to 130 | remote+adb | `LaneGuide.kt` | on a motorway the drive camera zooms as for at least this speed, on the phone and in the car (4.7); 0 follows the car's own speed |
 | `gestureDeclutter` | 0 | switch, not 0 | adb-only | `VelaMapView.kt` | brings back hiding the drive's labels during gestures, for A/B |
 | `googleArriveSide` | 1 | switch | remote+adb | `NavEngine.kt` | a route from Google's answer says the destination's side as Google's reply gives it, or none where it gives none (4.6, Guidance); 0 reads the pin as for the other routers |
 | `googleKeepFill` | 1 | switch | remote+adb | `NamingDials.kt` | such a keep that the built hybrid route still has no step for goes in as a keep step at Google's point, with the open router's lanes at that junction (4.2, Stretches); 0 sends the route out as it was stitched |
@@ -13255,6 +13275,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `googleLatinBeforeM` | 120 (`GoogleLatinNames.BEFORE_M`) | 20 to 300 | remote+adb | `NamingDials.kt` | meters before a step along the line that such a Google step may sit: Google puts a turn where its slip lane begins (4.2, LineNamer); also the end of the departure's stretch left out for the same reason |
 | `googleLatinDepartM` | 100 (`GoogleLatinNames.DEPART_M`) | 30 to 1000 | remote+adb | `NamingDials.kt` | meters of line the departure's street must share with a street Google names, by its departure or a step, to take that street's Latin name (4.2, LineNamer) |
 | `googleLatinNames` | 1 | switch | remote+adb | `NamingDials.kt` | a step onto a street the map names in a script other than Latin, and the departure's street, record Google's Latin name for it in `Route.roadNamesLatin`, which a reader who cannot read that script sees and hears (4.2, LineNamer; 9.2); 0 leaves the map's name |
+| `googleNoExit` | 1 | switch | remote+adb | `NamingDials.kt` | a ramp of the open route that Google's steps do not have is named from Google's line, on to where the two part (4.2, Stretches); 0 says the open route's exit wherever the lines run within 15 m |
 | `googleReqLog` | 0 | switch | adb-only | `VelaApp.kt` | logs every Google request's kind and host/path under `VelaGoogleReq` (without query parameters); read at launch |
 | `googleRingNotExit` | 1 | switch | remote+adb | `DirectionsDials.kt` | a step of Google's that takes a numbered exit of a junction (a roundabout named for its place) or leaves a parking lot is no exit (4.2, LineNamer); 0 leaves out only a step that says "roundabout" |
 | `googleStepPoints` | 1 | switch | remote+adb | `DirectionsDials.kt` | Google's own short step list is placed step by step at each step's point on the line, between a start and an arrival (3.4); 0 places them by their share of the step meters, the last at the line's end |
@@ -13264,7 +13285,6 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `gyroTrace` | unset | none | adb-only | `GyroTurn.kt` | a nav trace (a path, a file in the app's external files folder, or a trip id) whose `gyro_dps` turns the drive arrow in place of the gyroscope (gyro playback, 4.10); read when a drive starts |
 | `gyroTraceAt` | unset | none | adb-only | `GyroTurn.kt` | the `elapsedRealtime` in ms at which the played trace's `t_ms` 0 falls; MockDrive sets it at a trip's first fix |
 | `headLeadS` | 0.3 | 0 to 2 | remote+adb | `VelaMapView.kt` | seconds ahead of the arrow its heading is taken. Read every 2 s |
-| `freewayZoomKmh` | 80 (`LaneGuide.FREEWAY_ZOOM_KMH`) | 0 to 130 | remote+adb | `LaneGuide.kt` | on a motorway the drive camera zooms as for at least this speed, on the phone and in the car (4.7); 0 follows the car's own speed |
 | `headWinMin` | 12 | 0 to 40 | remote+adb | `VelaMapView.kt` | meters either side of the arrow its heading's chord spans at least. Read every 2 s |
 | `healSameRoads` | 1 | switch | remote+adb | `RouteHeal.kt` | a re-check's route that brings only names or lanes has to run on the drive's own roads to the end (4.6, Rechecks and faster routes); 0 takes one that goes another way into the destination |
 | `houseByName` | 1 | switch | remote+adb | `MapAskDials.kt` | a submitted street and number with no street word asks the autocomplete for the house (5.6, Suggestions and addresses) |
@@ -13275,7 +13295,6 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `keepUpdatingNotice` | unset | 1 on, 0 off; unset or below 0 follows the date | remote+adb | `KeepUpdating.kt` | the one-time "Keep Vela updating" notice on a phone with Google's verifier; unset, it shows from `keepUpdatingNoticeFrom` on (15, Keep Vela updating) |
 | `keepUpdatingNoticeFrom` | 20822 (2027-01-04) | 20454 to 22279 (2026-01-01 to 2030-12-31) | remote+adb | `KeepUpdating.kt` | the first day, in days since 1970-01-01 on the phone's calendar, that the "Keep Vela updating" notice shows while `keepUpdatingNotice` is unset (15, Keep Vela updating) |
 | `keepUpdatingShow` | unset | 1 or 2, else none | adb-only | `KeepUpdating.kt` | shows the "Keep Vela updating" notice (1) or the "The update didn't install" message (2) at this launch on any phone, past every other test, and Settings > About's row as on a phone that checks (15, Keep Vela updating) |
-| `googleNoExit` | 1 | switch | remote+adb | `NamingDials.kt` | a ramp of the open route that Google's steps do not have is named from Google's line, on to where the two part (4.2, Stretches); 0 says the open route's exit wherever the lines run within 15 m |
 | `lanesAtTurns` | 0 | switch | remote+adb | `LaneAhead.kt` | 1 draws the lanes on the map before a real turn too, not only before a fork, an exit or a keep (10.2, Lanes ahead) |
 | `lanesBandOut` | 0.45 (`LaneAhead.BAND_OUT`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera stands back while the lanes are drawn and the junction is far off (10.2, Lanes ahead) |
 | `lanesBandOutM` | 640 (`LaneAhead.BAND_OUT_M`) | 0 to 3000 | remote+adb | `LaneAhead.kt` | how far before the junction that starts to change toward `lanesBandZoom` |
@@ -13285,6 +13304,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `lanesBandZoom` | 0.5 (`LaneAhead.BAND_ZOOM`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera comes closer near a lane decision (10.2, Lanes ahead); 0 leaves the zoom alone |
 | `lanesBandZoomM` | 300 (`LaneAhead.BAND_ZOOM_M`) | 0 to 2000 | remote+adb | `LaneAhead.kt` | how far before the junction all of it is there |
 | `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this count as one chain, for the lane the arrow is drawn in and the car's lane image (10.2, Lanes ahead) |
+| `lanesCrossings` | 1 | switch | remote+adb | `LaneAhead.kt` | draws the whole crossing before a turn where the map has the lanes of all its streets (10.2, Lanes ahead); 0 leaves turns to the card's arrows |
 | `lanesHeal` | 1 | switch | remote+adb | `RouteHeal.kt` | a reroute's route whose matched stretches went without lane detail is re-checked on the fast cadence and the same course with lanes replaces it (4.6, Rechecks and faster routes); 0 keeps it |
 | `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the map's lane band and the car's lane image show the lanes of the road under the car, and the phone's turn card the junction's in one row (10.2, Lanes ahead); 0 shows the junction's lanes near the turn only |
 | `lanesNowCityM` | 300 (`LaneAhead.CITY_M`) | 50 to 1500 | remote+adb | `LaneAhead.kt` | how far before a city junction its lanes show |
@@ -13503,6 +13523,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `turnDeclutter` | 1 | switch, not 0 | adb-only | `VelaMapView.kt` | 0 never hides layers in turns or gestures, for A/B; read once per drive |
 | `turnZoomMin` | 12 (`ZOOM_TURN_MIN`) | 8 to 15.5 | remote+adb | `NavFraming.kt` | floor of Zoom to the next turn when the user picked none; read every frame (4.7) |
 | `ukEnglish` | 1 | switch | remote+adb | `RegionRules.kt` | on a phone whose region is GB, English says yards and "a quarter of a mile", the card and the car show yards, and a numbered exit is said as its junction (4.6); 0 says feet and exits as in the US |
+| `unitsByPlace` | 1 | switch | remote+adb | `RegionRules.kt` | with Units on "By country", miles or kilometers follow the country the phone is in (4.7, the speed box); 0 follows the phone's region |
 | `unlocatedPlaces` | 1 | switch | remote+adb | `SearchParser.kt` | a business with no address and no country, and a phone or a website, hides its address: no pin, no distance, no Directions (3.2, Shape rules); 0 keeps Google's stand-in point |
 | `useCronet` | 1 | switch | remote+adb | `CronetTransport.kt` | 0 sends Google requests over OkHttp instead of Cronet |
 | `uturnSpurM` | 60 (`HybridRoute.SPUR_M`) | 0 to 150 | remote+adb | `HybridRoute.kt` | a matched turn right after a dropped U-turn whose way back is at most this many meters takes the side Google's line bends to (4.2, Stitch); 0 turns it off |
@@ -13523,7 +13544,6 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `waterNamesClear` | 1 | switch | remote+adb | `VelaMapView.kt` | in a drive a creek's or river's name shows only where it clears the route (6.3, Symbol order); 0 lets the route cover it. Read when a drive starts |
 | `webProxy` | 0 | switch | remote+adb | `WebProxy.kt` | 1 sends a hidden Google page's requests from the app (3.6) |
 | `webProxyBlockLogs` | -1 | below 0 follows Settings | remote+adb | `WebProxy.kt` | 1 blocks a page's telemetry, 0 lets it through; below 0 the Privacy setting decides |
-| `unitsByPlace` | 1 | switch | remote+adb | `RegionRules.kt` | with Units on "By country", miles or kilometers follow the country the phone is in (4.7, the speed box); 0 follows the phone's region |
 | `webProxyPosts` | 1 | switch | remote+adb | `WebProxy.kt` | the proxy also takes a page's POSTs |
 | `xlabelFixed` | 0 | switch | adb-only | `VelaMapView.kt` | cross-street bubbles at fixed meters at every zoom, for A/B |
 
