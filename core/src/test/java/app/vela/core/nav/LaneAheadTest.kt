@@ -52,6 +52,20 @@ class LaneAheadTest {
         assertTrue(a.stages.isEmpty())
     }
 
+    @Test fun theStepsOwnLanesShowWhereTheMapHasNoLaneCount() {
+        val s = listOf(step(ManeuverType.FORK_LEFT, exitLanes))
+        fun owns(toM: Double, p: LaneProfile?) = LaneAhead.owns(s, 0, toM, 13.0, p, 1000.0, dials)
+        fun known(from: Double, to: Double) = LaneProfile(listOf(LaneProfile.Stretch(from, to, 4, null)), roads = listOf(LaneProfile.RoadStretch(0.0, 9000.0, LaneProfile.Road.OTHER)))
+        assertEquals(false, owns(700.0, null))
+        assertTrue(owns(700.0, known(0.0, 9000.0)))
+        // The count begins 200 m before the junction, 100 m after the advice would: the step's own
+        // lanes show from far out, and the advice takes over with no gap.
+        assertEquals(false, owns(700.0, known(1500.0, 9000.0)))
+        assertEquals(false, owns(250.0, known(1500.0, 9000.0)))
+        // Known where the advice begins, unknown at the car: nothing shows early.
+        assertTrue(owns(700.0, known(1400.0, 9000.0)))
+    }
+
     @Test fun withNoLaneCountOnTheMapThereIsNoAdvice() {
         val s = listOf(step(ManeuverType.RAMP_RIGHT, exitLanes))
         assertNull(advise(s, 300.0, 30.0, null))

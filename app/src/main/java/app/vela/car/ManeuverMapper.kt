@@ -301,10 +301,11 @@ class CarLaneCard(val advice: app.vela.core.nav.LaneAhead.Advice?, val held: Boo
             val dials = app.vela.core.nav.LaneAhead.Dials.current()
             if (!dials.on) return NONE
             val steps = route.maneuvers
-            val held = steps.getOrNull(nextIdx)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) == true
-            if (!held) return NONE
+            if (steps.getOrNull(nextIdx)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) != true) return NONE
             val profile = app.vela.ui.nav.LaneGuide.profileFor(route)
-            return CarLaneCard(app.vela.core.nav.LaneAhead.advise(steps, nextIdx, toNextM, speedMps, profile, traveledM, dials), true)
+            val held = app.vela.ui.nav.LaneGuide.reading(route) ||
+                app.vela.core.nav.LaneAhead.owns(steps, nextIdx, toNextM, speedMps, profile, traveledM, dials)
+            return CarLaneCard(app.vela.core.nav.LaneAhead.advise(steps, nextIdx, toNextM, speedMps, profile, traveledM, dials), held)
         }
     }
 }

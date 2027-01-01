@@ -54,6 +54,9 @@ object LaneGuide {
     /** The profile for [route], when it has been read for that very route. */
     fun profileFor(route: Route?): LaneProfile? = profile.value?.takeIf { route != null && it.first === route }?.second
 
+    /** Whether [route]'s lanes are still being read. */
+    fun reading(route: Route?): Boolean = profile.value?.first !== route
+
     /** The road under a car on its route, from the profile: a lookup by place alone can take a street
      *  over a tunnel. Null off the route, or where the profile does not say. */
     fun roadUnder(s: app.vela.core.nav.NavSession.State): LaneProfile.RoadStretch? =
@@ -120,8 +123,8 @@ internal class LaneProfileReads {
 }
 
 /** The lane advice for the turn card: [advice] to draw, and [held] when the next step has a lane
- *  decision the advice owns, so the junction's own lanes and lane words stay off the card even
- *  before the advice shows. */
+ *  decision the advice owns (`LaneAhead.owns`), so the junction's own lanes and lane words stay off
+ *  the card even before the advice shows. */
 class LaneCard(val advice: app.vela.core.nav.LaneAhead.Advice?, val held: Boolean)
 
 @androidx.compose.runtime.Composable
@@ -153,8 +156,9 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
         return LaneCard(null, false)
     }
     val next = state.nav.stepIndex
-    val held = steps.getOrNull(next)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) == true
     val profile = prof?.takeIf { it.first === route }?.second
+    val held = steps.getOrNull(next)?.lanes?.let(app.vela.core.nav.LaneAhead::decides) == true && (prof?.first !== route ||
+        app.vela.core.nav.LaneAhead.owns(steps, next, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, state.nav.traveledM, dials))
     val advice = app.vela.core.nav.LaneAhead.advise(
         steps, next, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, state.nav.traveledM, dials,
     )

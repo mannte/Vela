@@ -123,8 +123,9 @@ from 2 km or 60 seconds of travel, whichever is further.
 
 Where the lanes change come from the downloaded region of the area: a lookup every 30 m along the
 route reads the `lanes` and `turn:lanes` of the road under it, for the way you drive, once per route. Where the
-map has no lane count (no region downloaded, a road nobody tagged, a two-way road with one count for both ways) Vela shows no
-lanes at all: a guess can send you to a lane that is not there.
+map has no lane count (no region downloaded, a road nobody tagged, a two-way road with one count for both ways) Vela draws no
+lanes on the map: a guess can send you to a lane that is not there. The turn card still shows the
+junction's lanes when the route has them.
 
 The map's lanes are a road surface with its edges and lane lines, and a
 blue band over the lanes to be in. It is a drawing laid along the route, wider than the real road

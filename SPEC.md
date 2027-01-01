@@ -11305,8 +11305,10 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   thread (`LaneGuide`): a new route object on the same line keeps the profile, and a read replaced
   by a later one never writes over it. One or two lookups in a row that find no road, between two of the same lanes,
   are bridged. Where the map gives no lane count at the car (untagged, a two-way road with one count for both ways, no covering file)
-  nothing shows: no row, no drawing, and the junction's own lanes stay off the card too, since a
-  guessed row can send a driver to a lane that is not there.
+  there is no advice and no drawing, since a guessed row can send a driver to a lane that is not there.
+  The card then shows the junction's own lanes as at any other turn (`TurnCard.lanesShown`), when the
+  route's step has them. The point where the advice would begin decides for the whole approach
+  (`LaneAhead.owns`), so the card does not change back and forth.
 - The card's row has no dashed lanes, no text and no second row: cells 36 dp wide (30 dp on a short
   screen), smaller when the junction has more lanes than fit. Decisions within `lanesChainM`
   (1,000 m) after this one are in `Advice.stages`, for the lane the arrow is drawn in.

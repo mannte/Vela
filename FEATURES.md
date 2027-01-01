@@ -214,7 +214,7 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   exit lane opens beside the road and bends away at its exit, as it does outside. A faster route shows in green, with the
   lanes that lead onto it and the time it saves. The arrow
   rides in the lane that suits the turn after it. Lane counts come from a downloaded region; where
-  the map has none, no lanes show.
+  the map has none, the map draws no lanes and the turn card shows the junction's own.
 - Short turn text where there is little room: Android Auto's turn card and next-step strip and the
   phone's "Then" tab say "Exit 72B toward CA 113 N". English for now.
 - "Written directions on the turn card" (on by default): off, the turn card keeps its arrow,

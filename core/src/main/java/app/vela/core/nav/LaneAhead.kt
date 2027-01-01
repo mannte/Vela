@@ -148,6 +148,25 @@ object LaneAhead {
     /** Whether [lanes] say anything: two or more, at least one usable and at least one not. */
     fun decides(lanes: List<Lane>): Boolean = lanes.size >= 2 && lanes.any { it.valid } && lanes.any { !it.valid }
 
+    private fun freewayNow(first: Maneuver, toNextM: Double, speedMps: Double?, profile: LaneProfile?, carM: Double?): Boolean =
+        (speedMps ?: 0.0) >= FAST_MPS || freewayJunction(first, profile, carM?.plus(toNextM))
+
+    private fun showM(freeway: Boolean, speedMps: Double?, dials: Dials): Double =
+        if (freeway) maxOf(dials.freewayM, (speedMps ?: 0.0) * dials.freewayS) else dials.cityM
+
+    /**
+     * Whether [advise] is the one to show the lanes of step [next], so the step's own lanes stay off
+     * the card until it does: the map has a lane count where the advice would begin, or at the car once
+     * it is past that point. Without one the card shows the step's own lanes, as for any other turn.
+     * One point decides for the whole approach, so the card does not go back and forth.
+     */
+    fun owns(steps: List<Maneuver>, next: Int, toNextM: Double, speedMps: Double?, profile: LaneProfile?, carM: Double, dials: Dials = Dials.current()): Boolean {
+        val first = steps.getOrNull(next) ?: return false
+        if (!dials.on || !decides(first.lanes)) return false
+        val begins = toNextM - showM(freewayNow(first, toNextM, speedMps, profile, carM), speedMps, dials)
+        return profile?.at(carM + maxOf(0.0, begins)) != null
+    }
+
     /**
      * The advice for a car [toNextM] meters before step [next] of [steps], at [speedMps], or null
      * when there is nothing to show: the dial is off, step [next] has no lane decision, it is still
@@ -166,10 +185,8 @@ object LaneAhead {
         if (!dials.on) return null
         val first = steps.getOrNull(next) ?: return null
         if (!decides(first.lanes)) return null
-        val v = speedMps ?: 0.0
-        val freeway = v >= FAST_MPS || freewayJunction(first, profile, carM?.plus(toNextM))
-        val showM = if (freeway) maxOf(dials.freewayM, v * dials.freewayS) else dials.cityM
-        if (toNextM > showM) return null
+        val freeway = freewayNow(first, toNextM, speedMps, profile, carM)
+        if (toNextM > showM(freeway, speedMps, dials)) return null
         if (profile == null || carM == null) return null
         val stretch = profile.at(carM) ?: return null
 
