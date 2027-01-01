@@ -255,6 +255,9 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         if (all.none { r -> r.covers(polyline.first()) || r.covers(polyline[polyline.size / 2]) || r.covers(polyline.last()) }) return null
         val samples = app.vela.core.nav.LaneProfiles.samples(polyline)
         val reads = ArrayList<app.vela.core.nav.LaneProfiles.Read?>(samples.size)
+        val sides = ArrayList<app.vela.core.nav.LaneProfile.SideRoad>()
+        val nodesSeen = HashSet<Long>()
+        val cum = app.vela.core.nav.RouteProjection.cumulative(polyline)
         for (smp in samples) {
             val p = smp.at
             val cands = all.filter { it.covers(p) }.sortedBy { (it.n - it.s) * (it.e - it.w) }
@@ -273,13 +276,86 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
                     (listOf(seg) + seg.others.orEmpty()).asSequence()
                         .filter { it.distToProj <= LANE_SNAP_M * LANE_SNAP_M }
                         .sortedBy { it.distToProj }
-                        .mapNotNull { laneRead(it, smp.bearingDeg, leftSide) }
+                        .mapNotNull { s -> laneRead(s, smp.bearingDeg, leftSide)?.let { s to it } }
                         .firstOrNull()
+                        ?.also { (s, _) -> runCatching { sideRoadsNear(ctx, s, smp, polyline, cum, nodesSeen, sides) } }
+                        ?.second
                 }
             }.getOrNull()
             reads.add(read)
         }
-        return app.vela.core.nav.LaneProfiles.build(samples, reads)
+        return app.vela.core.nav.LaneProfiles.build(samples, reads, sideRoads = sides)
+    }
+
+    private fun RouteDataObject.at(k: Int) = LatLng(net.osmand.util.MapUtils.get31LatitudeY(getPoint31YTile(k)), net.osmand.util.MapUtils.get31LongitudeX(getPoint31XTile(k)))
+    private fun RouteDataObject.node(k: Int) = (getPoint31XTile(k).toLong() shl 31) or getPoint31YTile(k).toLong()
+
+    /** The one-way roads at a node of the road graph, each with its point there. Under [routeLock]. */
+    private fun roadsAt(ctx: net.osmand.router.RoutingContext, road: RouteDataObject, k: Int): List<Pair<RouteDataObject, Int>> {
+        val out = ArrayList<Pair<RouteDataObject, Int>>()
+        var s = ctx.loadRouteSegment(road.getPoint31XTile(k), road.getPoint31YTile(k), 0)
+        while (s != null) {
+            if (s.road.oneway != 0) out += s.road to s.segmentStart.toInt()
+            s = s.next
+        }
+        return out.distinctBy { it.first.id to it.second }
+    }
+
+    /** The roads that leave or join the route at the nodes of [seg]'s road around [smp], added to
+     *  [into]. [seen] keeps a node from being read twice. Under [routeLock]. */
+    private fun sideRoadsNear(
+        ctx: net.osmand.router.RoutingContext,
+        seg: net.osmand.router.BinaryRoutePlanner.RouteSegmentPoint,
+        smp: app.vela.core.nav.LaneProfiles.Sample,
+        polyline: List<LatLng>,
+        cum: DoubleArray,
+        seen: MutableSet<Long>,
+        into: MutableList<app.vela.core.nav.LaneProfile.SideRoad>,
+    ) {
+        val r = seg.road
+        val i = seg.segmentStart.toInt()
+        val near = ArrayList<Int>()
+        var k = i
+        while (k >= 0 && r.at(k).distanceTo(smp.at) <= SIDE_NODE_M) near += k--
+        k = i + 1
+        while (k < r.pointsLength && r.at(k).distanceTo(smp.at) <= SIDE_NODE_M) near += k++
+        for (n in near) {
+            if (!seen.add(r.node(n))) continue
+            val roads = roadsAt(ctx, r, n)
+            if (roads.size < 2) continue
+            val at = r.at(n)
+            val atM = smp.m + smp.at.distanceTo(at) * kotlin.math.cos(Math.toRadians(smp.at.bearingTo(at) - smp.bearingDeg))
+            for (joins in listOf(false, true)) {
+                val ways = roads.mapNotNull { (o, p) -> follow(ctx, o, p, joins) }
+                into += app.vela.core.nav.LaneProfiles.sideRoads(ways, polyline, cum, atM, smp.bearingDeg, joins)
+            }
+        }
+    }
+
+    /** One-way [road] from its point [k] on with its traffic, or [back] against it, over the ways
+     *  that carry it on, for about [app.vela.core.nav.LaneProfiles.SIDE_ROAD_M]. Null when it ends there. */
+    private fun follow(ctx: net.osmand.router.RoutingContext, road: RouteDataObject, k: Int, back: Boolean): app.vela.core.nav.LaneProfiles.Way? {
+        fun step(o: RouteDataObject) = if ((o.oneway == 1) != back) 1 else -1
+        fun hasNext(o: RouteDataObject, p: Int) = p + step(o) in 0 until o.pointsLength
+        if (!hasNext(road, k)) return null
+        val line = arrayListOf(road.at(k))
+        var o = road
+        var p = k
+        var m = 0.0
+        while (m < app.vela.core.nav.LaneProfiles.SIDE_ROAD_M) {
+            if (!hasNext(o, p)) {
+                val brg = if (line.size > 1) line[line.size - 2].bearingTo(line.last()) else 0.0
+                val on = roadsAt(ctx, o, p).filter { (w, q) -> w.id != o.id && hasNext(w, q) }
+                    .minByOrNull { (w, q) -> kotlin.math.abs((line.last().bearingTo(w.at(q + step(w))) - brg + 540.0) % 360.0 - 180.0) } ?: break
+                o = on.first; p = on.second
+            }
+            p += step(o)
+            val pt = o.at(p)
+            m += line.last().distanceTo(pt)
+            line += pt
+        }
+        val turns = road.getValue("turn:lanes")?.takeIf { it.isNotBlank() }?.split('|')?.size
+        return app.vela.core.nav.LaneProfiles.Way(if (road.lanes > 0) road.lanes else turns ?: 0, line)
     }
 
     /** The lanes of [seg]'s road when it is one-way the route's way ([bearingDeg]), else null. */
@@ -597,6 +673,9 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         const val LIMIT_SNAP_M = 25.0 // a fix farther than this from any road is off the network (a lot, a driveway)
         /** A road farther than this from a route sample is not the road it drives, meters. */
         const val LANE_SNAP_M = 12.0
+        /** A sample looks for side roads at the road's nodes this near it: half a step along, and
+         *  the snap distance across. */
+        const val SIDE_NODE_M = 20.0
         /** And one heading more than this off the route's way, degrees. */
         const val LANE_AHEAD_DEG = 40.0
         const val LIMIT_MEMORY_MB = 32 // the lookup context only ever holds the tiles around the puck

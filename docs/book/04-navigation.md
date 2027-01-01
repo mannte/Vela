@@ -863,7 +863,7 @@ happens next depends on the candidate:
   (asked again 15 s later), or when it starts against you or behind you. A recheck asks without
   a heading, so from a corner its route can begin on the cross street the other way; it is asked
   again 6 s later, up to four times.
-- Another course: it is offered when it saves more than 90 seconds, has live traffic and full
+- Another course: it is offered when it saves at least 2 minutes, has live traffic and full
   steps, passes every remaining stop, saves at least 10% of the time left or 5 minutes,
   whichever is less, without claiming to save more than 60%, and does not start against you or behind
   you. The saving is Google's time for the road you are on less its time for the new one, both
@@ -927,7 +927,8 @@ ones too: Switch takes them, and at zero they are dismissed. The saving is judge
 so a card that reads "3 min" meets a 3 minute minimum. With the screen off, or on the car screen
 alone, no card counts down: an offer nobody answers is dropped as a dismissal after 45 s
 (`FASTER_OFFER_TTL_S`, dial `fasterOfferTtlS`), so rechecks go on and a stale offer is never
-taken when the screen comes back.
+taken when the screen comes back. The map shows the offer in green, and goes on showing one you let
+pass until you are past its turn ([chapter 11](11-drive-chrome.md)).
 
 A recorded trip says how each offer ended: taken or dismissed by a tap on the phone, by the
 countdown, by a tap on the car screen, or dropped unanswered. Each note carries the saving, how
@@ -1328,7 +1329,7 @@ switches reach the car screens too. Turn both off before a real drive.
 
 A drive test can also be run from a computer over adb, by USB or wireless debugging. With
 `adb shell setprop debug.vela.tune.devCommands 1`, Vela takes a handful of commands
-(`scripts/dev-command.sh`): open directions, start or end the drive, set the simulated location,
+(`scripts/dev-command.sh`): open directions, start or end the drive, put up a faster route, set the simulated location,
 read the drive's state in one line, and say a line in the guidance voice. A spoken line waits for
 the guidance line that is playing and gives way to a turn, so a maintainer or another program
 watching the drive can interject without cutting a direction. Only the adb shell can send them.

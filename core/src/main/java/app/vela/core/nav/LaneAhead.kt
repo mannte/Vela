@@ -60,6 +60,7 @@ object LaneAhead {
         val bandScaleCity: Double = BAND_SCALE_CITY,
         val bandZoom: Double = BAND_ZOOM,
         val bandZoomM: Double = BAND_ZOOM_M,
+        val sideRoads: Boolean = true,
     ) {
         companion object {
             fun current(): Dials {
@@ -76,6 +77,7 @@ object LaneAhead {
                     bandScaleCity = c.tune("lanesBandScaleCity", BAND_SCALE_CITY).coerceIn(1.0, 6.0),
                     bandZoom = c.tune("lanesBandZoom", BAND_ZOOM).coerceIn(0.0, 2.0),
                     bandZoomM = c.tune("lanesBandZoomM", BAND_ZOOM_M).coerceIn(0.0, 2000.0),
+                    sideRoads = c.tune("lanesSideRoads", 1.0) >= 0.5,
                 )
             }
         }
@@ -241,8 +243,16 @@ object LaneAhead {
 /**
  * The lanes of the road along a route, by meters from the route's start (step 0): each [Stretch]
  * a run with one lane count, and the `turn:lanes` markings when the map has them for that run.
+ * [sideRoads]: the one-way roads that leave it or join it on the way, in order.
  */
-class LaneProfile(val stretches: List<Stretch>) {
+class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList()) {
+    /**
+     * A one-way road that leaves the route [atM] meters along it, or [joins] it there, on the
+     * [right] or the left. [line] runs from the route outward, so a joining road's is against its
+     * traffic. [lanes] is 0 where the map gives no count.
+     */
+    data class SideRoad(val atM: Double, val joins: Boolean, val right: Boolean, val lanes: Int, val line: List<app.vela.core.model.LatLng>)
+
     /** [leftSide]: traffic drives on the left there. */
     data class Stretch(val fromM: Double, val toM: Double, val count: Int, val turns: List<List<String>>?, val leftSide: Boolean = false)
 
@@ -277,6 +287,27 @@ class LaneProfile(val stretches: List<Stretch>) {
     private fun Stretch.turnOnly(side: String): Int {
         val t = turns ?: return 0
         return (if (side == "left") t else t.asReversed()).takeWhile { a -> a.isNotEmpty() && a.all { side in it } }.size
+    }
+
+    /**
+     * Where the road gets more lanes at [m], how many it already has for the exit ahead on the
+     * [right] or the left, which the new ones are for too; 0 when they are not. By the markings
+     * where both sides of [m] have them. Without, by the counts: the lanes the road has gained
+     * since the last road that left or joined, when the exit has room for those and the new ones
+     * ([exitLanes] of its own; 0 when the map gives none).
+     */
+    fun exitLanesAt(m: Double, right: Boolean, exitLanes: Int): Int {
+        val old = at(m - 1) ?: return 0
+        val new = at(m + 1) ?: return 0
+        val side = if (right) "right" else "left"
+        val more = new.count - old.count
+        if (old.turns != null && new.turns != null) return old.turnOnly(side).takeIf { new.turnOnly(side) - it == more } ?: 0
+        val since = sideRoads.lastOrNull { it.atM <= m - 1 }?.atM ?: 0.0
+        // A stretch that only begins as the last road leaves may still be that road's.
+        val before = stretches.filter { it.toM > since + AT_JUNCTION_M && it.fromM < m - 1 }.minOfOrNull { it.count } ?: return 0
+        val had = old.count - before
+        if (new.turns != null && new.turnOnly(side) < had + more) return 0
+        return if (had > 0 && exitLanes >= had + more) had else 0
     }
 
     /** The stretch at [m], or null where the map gave no lane count. */

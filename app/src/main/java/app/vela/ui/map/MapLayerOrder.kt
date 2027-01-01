@@ -42,7 +42,12 @@ object MapLayerOrder {
     const val NAV_SHIELDS = "vela-nav-shields"
     const val TURN_ARROWS_CASING = "vela-turn-arrows-casing"
     /** The road, the band and the lane lines near a lane decision (LaneBandLayer), bottom to top. */
-    val LANE_BAND = listOf("vela-lane-road", "vela-lane-band", "vela-lane-edges", "vela-lane-lines")
+    val LANE_BAND = listOf(
+        "vela-lane-sides", "vela-lane-road", "vela-lane-band", "vela-lane-green", "vela-lane-edges", "vela-lane-lines", "vela-lane-blocks",
+    )
+    /** A faster route beside the one driven (FasterRouteLayer): its line, and the time it saves. */
+    val FASTER_LINE = listOf("vela-faster-line-ol", "vela-faster-line")
+    const val FASTER_LABEL = "vela-faster-label"
     const val ROAD_SHIELD_US = "road_shield_us"
     const val EXIT_SHIELD = "vela-exit-shield"
     const val SATELLITE = "vela-sat"
@@ -150,6 +155,7 @@ object MapLayerOrder {
         // Under every label, so a label's halo covers its dot, and under the route.
         Group("place dots", 68, setOf(AMBIENT_DOTS), listOf("vela-places-dots-")),
         Group("alternate routes", 70, setOf(ALT_ROUTE, "vela-alt-route-edge", CAR_ROUTE.first())),
+        Group("faster route", 71, FASTER_LINE.toSet()),
         Group("route outlines", 72, ROUTE_PIECES.map { it + "-ol" }.toSet()),
         Group(
             "tracks and transit preview", 74,
@@ -183,7 +189,7 @@ object MapLayerOrder {
         Group("drawing labels and points", 175, setOf("vela-shapes-label", "vela-shapes-area-label", "vela-shapes-dots")),
         Group("stations", 180, setOf("vela-osm-stations", "vela-bikeshare", TRANSIT_STOPS)),
         Group("location", 185, setOf("vela-me-accuracy", "vela-me-accuracy-edge", "vela-me-arrow", "vela-me")),
-        Group("on top", 190, setOf("vela-preview", "vela-route-bubbles", "vela-nav-exit", NAV_TURN, NAV_TURN_CARD, "vela-nav-roadlabels-fade")),
+        Group("on top", 190, setOf("vela-preview", "vela-route-bubbles", FASTER_LABEL, "vela-nav-exit", NAV_TURN, NAV_TURN_CARD, "vela-nav-roadlabels-fade")),
         Group("car map marks", 190, CAR_MARKS.toSet()),
     )
 
@@ -373,6 +379,12 @@ object MapLayerOrder {
     /** What the lane band covers: the route line and its turn arrows (heads are symbols). */
     private fun underLaneBand(l: LayerInfo) =
         (l.id.startsWith("vela-route") && !l.symbol) || l.id.startsWith("vela-turn-arrows")
+
+    /** A faster route's line: right under the route's own, which it leaves. */
+    fun fasterLine(stack: LayerStack): Slot =
+        stack.layers.firstOrNull { it.id.startsWith("vela-route") && !it.symbol }?.id?.let { Slot.Below(it) }
+            ?: firstLabel(stack)?.let { Slot.Below(it) }
+            ?: Slot.Top
 
     /** The lane band: over the route line and the turn arrows, which are drawn at the line's width. */
     fun laneBand(stack: LayerStack): Slot =

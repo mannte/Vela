@@ -60,7 +60,7 @@ class DevCommandsTest {
 
     @Test fun commandsThatTakeAnArgumentSayItInTheirUsage() {
         val needs = DevCommands.COMMANDS.filter { it.needsArg }.map { it.name }
-        assertEquals(listOf("say", "route", "notice", "sim"), needs)
+        assertEquals(listOf("say", "route", "notice", "sim", "faster"), needs)
     }
 
     @Test fun routeTakesACoordinateAPlaceOrALink() {

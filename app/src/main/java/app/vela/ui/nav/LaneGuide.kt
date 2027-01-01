@@ -33,6 +33,11 @@ object LaneGuide {
         zoomStep = if (d == null) 0.0 else zoom
     }
 
+    /** The faster route's line and label for the map, null when none is up. */
+    private val _faster = MutableStateFlow<app.vela.ui.map.FasterRouteLayer.Look?>(null)
+    internal val faster: StateFlow<app.vela.ui.map.FasterRouteLayer.Look?> = _faster
+    internal fun setFaster(d: app.vela.ui.map.FasterRouteLayer.Look?) { _faster.value = d }
+
     /** Zoom levels the drive camera comes closer by, near the junction (dials `lanesBandZoom`,
      *  `lanesBandZoomM`); 0 with no band. */
     @Volatile var zoomStep: Double = 0.0
@@ -109,6 +114,22 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     val prof by LaneGuide.profile.collectAsState()
     val steps = androidx.compose.runtime.remember(route) { route?.maneuvers }
     val cum = androidx.compose.runtime.remember(route) { route?.polyline?.let(app.vela.core.nav.RouteProjection::cumulative) }
+    // A faster route in green, until the car has passed its turn.
+    val alt = state.alternative
+    val plan = androidx.compose.runtime.remember(route, alt) {
+        if (route == null || cum == null || alt == null || !app.vela.core.config.CalibrationStore.latest.let { it.tune("fasterOnMap", 1.0) >= 0.5 }) null
+        else app.vela.core.nav.LaneAlternative.plan(route, cum, alt.route, alt.partAtM)
+    }?.takeIf { enabled && !state.nav.offRoute && state.nav.traveledM < it.junctionM + FASTER_PAST_M }
+    val saves = androidx.compose.runtime.remember(alt) { alt?.let { "\u2212 " + app.vela.ui.formatDuration(it.savingSeconds) } }
+    val look = androidx.compose.runtime.remember(plan, saves) {
+        if (plan == null || saves == null) null
+        else app.vela.ui.map.FasterRouteLayer.Look(
+            plan.line,
+            plan.line.let { l -> val c = app.vela.core.nav.RouteProjection.cumulative(l); app.vela.core.nav.RouteProjection.pointAt(l, c, minOf(FASTER_LABEL_M, c.last() / 2)) },
+            saves,
+        )
+    }
+    androidx.compose.runtime.SideEffect { LaneGuide.setFaster(look) }
     if (!enabled || steps == null || cum == null || !dials.on || state.nav.offRoute) {
         androidx.compose.runtime.SideEffect { LaneGuide.setBand(null) }
         return LaneCard(null, false)
@@ -122,8 +143,12 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     // The band is worked out again every BAND_EVERY_M of travel, at a new step and when the profile
     // arrives: a source update re-lays the layer, so never per fix.
     val bucket = (state.nav.traveledM / BAND_EVERY_M).toInt()
-    val band = androidx.compose.runtime.remember(route, next, bucket, profile, advice != null) {
-        if (advice == null) null
+    val band = androidx.compose.runtime.remember(route, next, bucket, profile, advice != null, plan) {
+        plan?.let {
+            app.vela.core.nav.LaneAlternative.draw(
+                it, route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
+            )
+        } ?: if (advice == null) null
         else app.vela.core.nav.LaneBand.draw(
             route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
         )
@@ -134,3 +159,7 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
 
 /** Travel between two workings of the lane band, meters. */
 private const val BAND_EVERY_M = 200.0
+
+/** The faster route stays on the map this far past its turn, and its label sits this far along it, meters. */
+private const val FASTER_PAST_M = 100.0
+private const val FASTER_LABEL_M = 120.0

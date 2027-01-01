@@ -1557,7 +1557,7 @@
     <string name="settings_zoom_key_clear">Clear</string>
     <string name="settings_prefer_buttons_hint">Keeps a button for things that also have a gesture: zoom in and out buttons on the map, and the step list button on the navigation bar. Always on for phones without a touch screen.</string>
     <string name="settings_faster_auto">Take faster routes automatically</string>
-    <string name="settings_faster_auto_hint">When a faster route comes up mid drive, it is taken if you do not answer within a few seconds. Turn this off and an unanswered offer is dismissed instead. Either way the offer never stays on the map waiting.</string>
+    <string name="settings_faster_auto_hint">When a faster route comes up mid drive, it is taken if you do not answer within a few seconds. Turn this off and an unanswered offer goes away, while the faster route stays on the map in green until you pass the turn onto it.</string>
     <string name="settings_faster_auto_min">Only when it saves at least</string>
     <string name="settings_faster_auto_min_any">Any</string>
     <string name="settings_faster_offer_smaller">Still offer smaller savings</string>

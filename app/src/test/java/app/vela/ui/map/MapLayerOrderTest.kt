@@ -204,6 +204,9 @@ class MapLayerOrderTest {
             var band = MapLayerOrder.laneBand(stack)
             for (id in MapLayerOrder.LANE_BAND) { place(L(id, "line"), band); band = MapLayerOrder.Slot.Above(id) }
             assertTrue(!MapLayerOrder.laneBandNeedsSeat(stack))
+            // FasterRouteLayer: under the route line.
+            var faster = MapLayerOrder.fasterLine(stack)
+            for (id in MapLayerOrder.FASTER_LINE) { place(L(id, "line"), faster); faster = MapLayerOrder.Slot.Above(id) }
             place(L(MapLayerOrder.NAV_SHIELDS, "symbol"), MapLayerOrder.routeShields(stack))
             // DriveWaterLabels: the boxes the water names keep off, none with imagery on.
             if (!sat) MapLayerOrder.waterClaim(stack)?.let { place(L(MapLayerOrder.WATER_CLAIM, "symbol"), it) }
@@ -440,6 +443,8 @@ class MapLayerOrderTest {
         // The route's second copies, the turn arrow shafts, the drawn lines.
         "VelaMapView.kt: LineLayer(id" to listOf("vela-route-tail-b", "vela-turn-arrows", "vela-shapes-line", "vela-shapes-draft-line"),
         "VelaMapView.kt: FillLayer(id" to listOf("vela-shapes-fill", "vela-shapes-draft-fill"),
+        "FasterRouteLayer.kt: LineLayer(id" to MapLayerOrder.FASTER_LINE,
+        "FasterRouteLayer.kt: MapLayerOrder.FASTER_LABEL" to listOf(MapLayerOrder.FASTER_LABEL),
         // The live car map's line(), head() and glyph() helpers.
         "CarLiveMap.kt: LineLayer(id" to MapLayerOrder.CAR_ROUTE + listOf("vela-car-arrow-edge", "vela-car-arrow-body"),
         "CarLiveMap.kt: SymbolLayer(id" to listOf("vela-car-arrow-head-edge", "vela-car-arrow-head", "vela-car-stops", "vela-car-lights"),

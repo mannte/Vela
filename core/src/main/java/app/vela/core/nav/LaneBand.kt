@@ -1,17 +1,25 @@
 package app.vela.core.nav
 
+import app.vela.core.model.Lane
 import app.vela.core.model.LatLng
 import app.vela.core.model.Maneuver
+import app.vela.core.model.ManeuverType
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 
 /**
- * The lane band on the map (SPEC 10.2, Lanes ahead): from a little behind the car to a little past
- * the next lane decision, a road surface laid over the route line with its lane lines, and the
- * band over the lanes to use. Lanes are drawn wider than they are ([LaneAhead.Dials.bandScale]),
- * so the surface covers the basemap's road and nothing has to line up with it. The route line runs
- * down the lane the car's arrow is drawn in ([LaneAhead.Advice.arrow]), one of the lanes to use, so
- * the band never leaves the line and the other lanes fall away beside it at the split.
+ * The lanes on the map (SPEC 10.2, Lanes ahead): from a little behind the car to a little past the
+ * next lane decision, a road surface laid over the route line with its lane lines, and the band
+ * over the lanes to use. Lanes are drawn wider than they are ([LaneAhead.Dials.bandScale]), so the
+ * surface covers the basemap's road and nothing has to line up with it. The route line runs down
+ * the lane the car's arrow is drawn in ([LaneAhead.Advice.arrow]), one of the lanes to use.
+ *
+ * Every lane keeps its place across the road for as long as it exists. A lane that begins or ends
+ * does so at the outer edge: only that edge moves, and no lane line ever shifts or crosses another
+ * lane. A second exit lane is the exception: the first keeps to the outside and moves over with the
+ * edge, and the new one opens between it and the road. Where the map has the road that leaves or joins there ([LaneProfile.SideRoad]), its lanes
+ * are drawn running off along it, so an exit lane opens beside the road and bends away.
  *
  * Everything is worked out as points on the ground, never as a line offset in the renderer, which
  * spikes at close vertices.
@@ -25,15 +33,25 @@ object LaneBand {
     const val PAST_M = 150.0
     /** How far behind the car it starts, so it reaches under the puck, meters. */
     const val BEHIND_M = 60.0
-    /** A change of lanes, the other lanes falling away at the split included, is spread over this
-     *  many meters after it, never before it: a road that narrowed early would say to leave early. */
+    /** An outer edge that moves for a lane that begins or ends does so over this many meters after
+     *  it, never before it: a road that narrowed early would say to leave early. */
     const val SLIDE_FREEWAY_M = 80.0
     const val SLIDE_CITY_M = 40.0
+    /** The line moves over to another lane over this. */
+    const val SHIFT_FREEWAY_M = 150.0
+    const val SHIFT_CITY_M = 60.0
     /** Where the drawing stops short of the junction, it narrows onto the line over this. */
     const val STOP_M = 70.0
-    /** The spacing of the drawn points, meters. The line is averaged over three each way. */
+    /** The spacing of the drawn points, meters. A line is averaged over three each way. */
     const val POINT_FREEWAY_M = 10.0
     const val POINT_CITY_M = 5.0
+    /** A change of lanes within this of a side road is that road's. */
+    const val SIDE_MATCH_M = 45.0
+    /** The line between lanes that part is a block marking over this, meters before they part. */
+    const val BLOCK_M = 300.0
+    /** A side road is drawn this far, fading out over the last [SIDE_FADE_M]. */
+    const val SIDE_M = 220.0
+    const val SIDE_FADE_M = 120.0
     private const val SMOOTH = 3
 
     /** One cross-section: the road's two edges and the band's two, on the ground. */
@@ -43,20 +61,86 @@ object LaneBand {
         val bandLeft: LatLng, val bandRight: LatLng,
     )
 
-    /** What the map draws: the road and band from section to section, and the [laneLines]. */
-    data class Drawing(val sections: List<Section>, val laneLines: List<List<LatLng>>)
+    /** A line to draw, or a part of one, at [opacity]. */
+    data class Stroke(val pts: List<LatLng>, val opacity: Double = 1.0)
 
-    /** Lanes from [from] to [to] along the line: [count] of them, [first] to [last] to use, the
-     *  line down the middle of lane [arrow]. */
-    private class Cut(val from: Double, val to: Double, val count: Int, val first: Int, val last: Int, val arrow: Int) {
-        val edges = doubleArrayOf(0.0, count.toDouble(), first.toDouble(), last + 1.0).also { for (i in it.indices) it[i] -= arrow + 0.5 }
-        fun same(o: Cut) = count == o.count && first == o.first && last == o.last && arrow == o.arrow
+    /** A surface between two lines of as many points, each pair at its opacity. */
+    data class Ribbon(val left: List<LatLng>, val right: List<LatLng>, val opacity: List<Double>)
+
+    /**
+     * What the map draws: the road and band from section to section, the road's [edges], the
+     * [laneLines] and the [blocks] (lane lines between lanes that part). [sides]: the roads that
+     * leave or join, under the road. [green]: the lanes of the alternative route, on the road and
+     * past the junction ([Alternative]).
+     */
+    data class Drawing(
+        val sections: List<Section>,
+        val edges: List<Stroke>,
+        val laneLines: List<Stroke>,
+        val blocks: List<Stroke> = emptyList(),
+        val sides: List<Ribbon> = emptyList(),
+        val green: List<Ribbon> = emptyList(),
+    )
+
+    /** Another route that parts from this one at the junction the drawing runs to: the lanes there
+     *  that lead onto it ([step], flags as for that route), and its [line] from there on. */
+    data class Alternative(val step: Maneuver, val line: List<LatLng>)
+
+    /**
+     * Lanes from [from] to [to] along the line, by their place across the road: a lane's place is
+     * a whole number that stays with it. The road runs from place [l] to [r], the band from [bl]
+     * to [br], the line down the middle of the lane at [arrow]. [gl] and [gr]: the alternative's
+     * lanes, equal when there are none. [step]: a side road takes or brings the lanes that change
+     * at [from], so the edges change there at once.
+     */
+    private class Cut(
+        val from: Double, val to: Double, val l: Int, val r: Int, val bl: Int, val br: Int, val arrow: Int,
+        val gl: Int, val gr: Int, val stepL: Boolean, val stepR: Boolean,
+    )
+
+    private class Raw(val from: Double, val to: Double, val count: Int, val first: Int, val last: Int, val arrow: Int, val green: IntRange?) {
+        fun same(o: Raw) = count == o.count && first == o.first && last == o.last && arrow == o.arrow && green == o.green
+    }
+
+    /** A value that follows its target over [overM] after each change, or at once on a step. */
+    private class Track(value: Double, private val usualM: Double) {
+        private var overM = usualM
+        private var a = value
+        private var b = value
+        private var at = Double.NEGATIVE_INFINITY
+        fun to(target: Double, m: Double, step: Boolean, over: Double = usualM) {
+            if (target == b) { if (step) { a = b; at = Double.NEGATIVE_INFINITY }; return }
+            a = if (step) target else at(m)
+            b = target
+            at = m
+            overM = over
+        }
+        fun at(m: Double): Double {
+            if (at == Double.NEGATIVE_INFINITY) return b
+            return a + (b - a) * eased((m - at) / overM)
+        }
+    }
+
+    private fun eased(f: Double): Double { val t = f.coerceIn(0.0, 1.0); return t * t * (3 - 2 * t) }
+
+    /** [lanes] opening from [from] over [overM] beside place [at], inside the lanes already marked
+     *  for the exit on the [right] or the left, which move out for them. */
+    private class Opening(val from: Double, val overM: Double, val at: Int, val lanes: Int, val right: Boolean) {
+        /** How far the line at place [k] still is from it at [m]. */
+        fun shift(k: Int, m: Double): Double = when {
+            m < from -> 0.0
+            right && k > at -> -lanes * (1 - eased((m - from) / overM))
+            !right && k < at -> lanes * (1 - eased((m - from) / overM))
+            else -> 0.0
+        }
+        fun moves(k: Int) = if (right) k > at else k < at
     }
 
     /**
      * The drawing for a car at [carM] meters along [line] ([cum] its cumulative meters), [toNextM]
-     * before step [next] of [steps], or null when [LaneAhead] has no
-     * advice there. Where the map stops giving a lane count, the drawing stops too.
+     * before step [next] of [steps], or null when [LaneAhead] has no advice there. Where the map
+     * stops giving a lane count, the drawing stops too. [alt]: an alternative route to show from
+     * the same junction.
      */
     fun draw(
         line: List<LatLng>,
@@ -68,111 +152,356 @@ object LaneBand {
         speedMps: Double?,
         profile: LaneProfile?,
         dials: LaneAhead.Dials,
+        alt: Alternative? = null,
     ): Drawing? {
-        if (line.size < 2 || cum.size != line.size) return null
-        val junction = minOf(carM + toNextM, cum.last())
+        if (line.size < 2 || cum.size != line.size || profile == null) return null
+        val turnM = minOf(carM + toNextM, cum.last())
+        // The split itself, where the map has the road not taken: the step can sit a little off it.
+        val known = if (dials.sideRoads) profile.sideRoads else emptyList()
+        val split = known.filter { !it.joins && it.line.size > 1 && it.atM > carM && abs(it.atM - turnM) <= SIDE_MATCH_M }.minByOrNull { abs(it.atM - turnM) }
+        val junction = split?.atM ?: turnM
         val start = maxOf(0.0, carM - BEHIND_M)
-        val cuts = ArrayList<Cut>()
-        var x = start
+        // By the kind of junction, not the speed, so braking for a turn does not change the size.
+        val fast = steps.getOrNull(next)?.type in LaneAhead.FREEWAY_TYPES
+        val slide = if (fast) SLIDE_FREEWAY_M else SLIDE_CITY_M
+        val shift = if (fast) SHIFT_FREEWAY_M else SHIFT_CITY_M
+
+        // Worked out from further back than it is drawn: a lane that began just behind the car is
+        // then drawn the same each time.
+        val raw = ArrayList<Raw>()
+        // Lined up as this route's own lanes are, so the two never claim the same lane.
+        val ways = alt?.let { it.copy(step = it.step.copy(type = steps[next].type)) }
+        fun rawAt(m: Double): Raw? {
+            val a = LaneAhead.advise(steps, next, maxOf(0.0, turnM - m), speedMps, profile, m, dials) ?: return null
+            val g = ways?.let { LaneAhead.advise(listOf(it.step), 0, maxOf(0.0, turnM - m), speedMps, profile, m, dials)?.band }
+            return Raw(m, m, a.now.size, a.band.first, a.band.last, a.arrow, g)
+        }
+        val car = rawAt(minOf(carM, junction - 0.01)) ?: return null
+        var x = maxOf(0.0, start - shift)
         while (x < junction) {
-            val to = minOf(junction, x + ADVICE_M)
-            val at = maxOf(x, minOf(carM, junction)) // behind the car, the car's own lanes
-            val a = LaneAhead.advise(steps, next, junction - at, speedMps, profile, at, dials)
-                ?: break
-            val c = Cut(x, to, a.now.size, a.band.first, a.band.last, a.arrow)
-            val last = cuts.lastOrNull()
-            if (last != null && last.same(c)) cuts[cuts.lastIndex] = Cut(last.from, to, c.count, c.first, c.last, c.arrow) else cuts += c
+            val to = minOf(junction, if (x < carM && x + ADVICE_M > carM) maxOf(carM, x + 1.0) else x + ADVICE_M)
+            val a = rawAt(x) ?: if (x < carM) car else break
+            val c = Raw(x, to, a.count, a.first, a.last, a.arrow, a.green)
+            val last = raw.lastOrNull()
+            if (last != null && last.same(c)) raw[raw.lastIndex] = Raw(last.from, to, c.count, c.first, c.last, c.arrow, c.green)
+            else {
+                // A change is where the map has it, wherever the car was when this was worked out.
+                val began = profile.at(x)?.fromM?.takeIf { last != null && it > last.from && it < x && x - it <= ADVICE_M } ?: x
+                if (last != null) raw[raw.lastIndex] = Raw(last.from, began, last.count, last.first, last.last, last.arrow, last.green)
+                raw += Raw(began, to, c.count, c.first, c.last, c.arrow, c.green)
+            }
             x = to
         }
-        if (cuts.isEmpty()) return null
-        // By the kind of junction, not the speed, so braking for a turn does not change the size.
-        val fast = steps[next].type in LaneAhead.FREEWAY_TYPES
+        if (raw.isEmpty() || x <= start) return null
+        // The last meters can already read as the road taken, or the wider way into the split.
+        if (x >= junction && raw.size > 1 && junction - raw.last().from <= SIDE_MATCH_M) {
+            raw.removeAt(raw.lastIndex)
+            raw[raw.lastIndex] = raw.last().let { Raw(it.from, junction, it.count, it.first, it.last, it.arrow, it.green) }
+        }
         val into = if (x >= junction) steps[next].lanes.count { it.valid } else 0
         val end = if (into > 0) minOf(cum.last(), junction + PAST_M) else x
+        val turnRight = LaneAhead.sideOf(steps[next]) != true
+        val sideRoads = known.filter { it.atM > raw[0].from && it.atM <= junction + SIDE_MATCH_M && it.line.size > 1 }
+
+        // Each lane its place: a change adds or takes lanes at one edge, and the rest stay.
+        val cuts = ArrayList<Cut>()
+        val openings = ArrayList<Opening>()
+        for (q in raw) {
+            val p = cuts.lastOrNull()
+            val d = if (p == null) 0 else q.count - (p.r - p.l)
+            var from = q.from
+            var l = p?.l ?: 0
+            var step = false
+            var right = turnRight
+            if (d != 0) {
+                val own = sideRoads.filter { it !== split && it.joins == (d > 0) && abs(it.atM - q.from) <= SIDE_MATCH_M }.minByOrNull { abs(it.atM - q.from) }
+                if (own != null) { from = own.atM.coerceIn(p!!.from, q.to); step = true; right = own.right }
+                else if (d > 0) sideRoads.firstOrNull { it !== split && !it.joins && it.atM > q.from }?.let { right = it.right }
+                if (!right) l -= d
+                // A lane more for an exit that has its lane: that one stays outside.
+                val exit = known.firstOrNull { it !== split && !it.joins && it.atM > q.from && it.atM < junction - SIDE_MATCH_M }
+                val exitLanes = when {
+                    exit != null -> if (exit.right == right) exit.lanes else 0
+                    right == turnRight -> steps[next].lanes.count { it.valid }
+                    else -> 0
+                }
+                val had = if (d > 0 && own == null) profile.exitLanesAt(q.from, right, exitLanes) else 0
+                if (had > 0) {
+                    val node = exit?.atM ?: junction
+                    openings += Opening(q.from, minOf(slide, maxOf(20.0, node - q.from)), if (right) p!!.r - had else p!!.l + had, d, right)
+                }
+            }
+            if (p != null && from != p.to) cuts[cuts.lastIndex] = Cut(p.from, from, p.l, p.r, p.bl, p.br, p.arrow, p.gl, p.gr, p.stepL, p.stepR)
+            val g = q.green?.let { greens(it, q.first, q.last) }
+            cuts += Cut(
+                from, q.to, l, l + q.count, l + q.first, l + q.last + 1, l + q.arrow,
+                l + (g?.first ?: 0), l + (g?.let { it.last + 1 } ?: 0), step && !right, step && right,
+            )
+        }
         if (end > junction) {
             // Every lane of the road taken is one to use; the arrow keeps its place among them, from
             // the side it was nearer to.
             val c = cuts.last()
-            val arrow = (if (c.arrow == c.last) into - 1 else c.arrow - c.first).coerceIn(0, into - 1)
-            cuts += Cut(junction, end, into, 0, into - 1, arrow)
+            val arrow = (if (c.arrow == c.br - 1) into - 1 else c.arrow - c.bl).coerceIn(0, into - 1)
+            val l = c.arrow - arrow
+            // The road not taken carries its own lanes on; with no such road they fall away.
+            val lit = split != null
+            cuts += Cut(junction, end, l, l + into, l, l + into, c.arrow, l, l, lit && !split!!.right, lit && split!!.right)
         }
 
-        val step = if (fast) POINT_FREEWAY_M else POINT_CITY_M
-        val n = maxOf(2, kotlin.math.ceil((end - start) / step).toInt() + 1)
-        val s = DoubleArray(n) { minOf(end, start + it * step) }
+        // Where things are, every few meters, and just before and after each step.
+        val space = if (fast) POINT_FREEWAY_M else POINT_CITY_M
+        val at = sortedSetOf<Double>()
+        run { var m = start; while (m < end) { at += m; m += space }; at += end }
+        val steps0 = cuts.filter { (it.stepL || it.stepR) && it.from > start + 0.1 && it.from < end - 0.1 }.map { it.from }
+        for (m in steps0) { at.removeIf { abs(it - m) < 1.0 }; at += m - 0.05; at += m + 0.05 }
+        val s = at.filter { it in start..end }.toDoubleArray()
+        val n = s.size
+        if (n < 2) return null
+        // Just before and just after a step are one place on the ground, so no seam shows there.
+        val on = DoubleArray(n) { i -> steps0.firstOrNull { abs(it - s[i]) < 0.06 } ?: s[i] }
+
         val origin = RouteProjection.pointAt(line, cum, start)
-        val mLat = 111_320.0
-        val mLng = mLat * cos(Math.toRadians(origin.lat))
-        val rx = DoubleArray(n); val ry = DoubleArray(n)
-        for (i in 0 until n) {
-            val p = RouteProjection.pointAt(line, cum, s[i])
-            rx[i] = (p.lng - origin.lng) * mLng; ry[i] = (p.lat - origin.lat) * mLat
-        }
-        val cx = smooth(rx); val cy = smooth(ry)
+        val g = Ground(origin)
+        val path = Path(g, line, cum, start, end, space)
 
-        // The four edges in lanes from the line, each the average over the slide behind it.
-        val slide = if (fast) SLIDE_FREEWAY_M else SLIDE_CITY_M
-        val back = (slide / step).toInt()
-        val cutOf = IntArray(n)
-        var c = 0
-        for (i in 0 until n) { while (c < cuts.lastIndex && s[i] >= cuts[c].to) c++; cutOf[i] = c }
-        val edges = Array(n) { i ->
-            DoubleArray(4) { k ->
-                var sum = 0.0
-                for (j in i - back..i) sum += cuts[cutOf[maxOf(0, j)]].edges[k]
-                sum / (back + 1)
-            }
-        }
-        // Lanes are drawn wide up to the slide's end, then narrow to true size where the band stops.
+        // Narrow to one lane's true size where the band stops.
         val scale = if (fast) dials.bandScale else dials.bandScaleCity
         val narrowFrom = if (into > 0) junction + slide else maxOf(carM, end - STOP_M)
         fun narrowed(m: Double) = if (m <= narrowFrom || end <= narrowFrom) 0.0 else (m - narrowFrom) / (end - narrowFrom)
         fun laneM(m: Double): Double = LANE_M * (scale + (1.0 - scale) * narrowed(m))
-        // There the band also centers on the line and the other lanes go, so it runs out as the line.
-        for (i in 0 until n) {
+
+        // The places of the edges, the band and the line at every point.
+        val c0 = cuts[0]
+        val tl = Track(c0.l.toDouble(), slide); val tr = Track(c0.r.toDouble(), slide)
+        val tbl = Track(c0.bl.toDouble(), slide); val tbr = Track(c0.br.toDouble(), slide)
+        val tgl = Track(c0.gl.toDouble(), slide); val tgr = Track(c0.gr.toDouble(), slide)
+        val ta = Track(c0.arrow + 0.5, shift)
+        class At(val l: Double, val r: Double, val bl: Double, val br: Double, val gl: Double, val gr: Double, val line: Double)
+        var ci = 0
+        fun place(m: Double): At {
+            while (ci < cuts.lastIndex && m >= cuts[ci + 1].from) {
+                ci++
+                val c = cuts[ci]; val p = cuts[ci - 1]
+                val o = openings.firstOrNull { it.from == c.from }
+                val over = o?.overM ?: slide
+                tl.to(c.l.toDouble(), c.from, c.stepL, over); tr.to(c.r.toDouble(), c.from, c.stepR, over)
+                // A band at the road's edge goes with that edge. Green lanes end at the split.
+                tbl.to(c.bl.toDouble(), c.from, c.stepL && c.bl == c.l, over); tbr.to(c.br.toDouble(), c.from, c.stepR && c.br == c.r, over)
+                val off = c.gl == c.gr || p.gl == p.gr
+                tgl.to(c.gl.toDouble(), c.from, off || c.stepL, over); tgr.to(c.gr.toDouble(), c.from, off || c.stepR, over)
+                // The line in a lane that moves out goes with it.
+                ta.to(c.arrow + 0.5, c.from, false, if (o != null && c.arrow != p.arrow) over else shift)
+            }
+            val l = tl.at(m); val r = tr.at(m)
+            return At(l, r, tbl.at(m).coerceIn(l, r), tbr.at(m).coerceIn(l, r), tgl.at(m).coerceIn(l, r), tgr.at(m).coerceIn(l, r), ta.at(m))
+        }
+        val places = Array(n) { i -> place(s[i]) }
+        fun cutAt(m: Double) = cuts.last { it.from <= m || it === c0 }
+        /** A place's distance right of the line at point [i], meters. */
+        fun off(i: Int, place: Double): Double {
             val t = narrowed(s[i])
-            val half = (edges[i][3] - edges[i][2]) / 2
-            for (k in 0..3) edges[i][k] += ((if (k % 2 == 0) -half else half) - edges[i][k]) * t
+            val p = places[i]
+            val mid = (p.bl + p.br) / 2
+            // Where it narrows, the band centers on the line and what is left beside it goes.
+            val o = place - p.line
+            return laneM(s[i]) * (o + ((place.coerceIn(p.bl, p.br) - mid) - o) * t)
         }
-        val nx = DoubleArray(n); val ny = DoubleArray(n) // to the right of travel
-        for (i in 0 until n) {
-            val a = maxOf(0, i - 1); val b = minOf(n - 1, i + 1)
-            val dx = cx[b] - cx[a]; val dy = cy[b] - cy[a]
+
+        val el = path.side(on) { off(it, places[it].l) }; val er = path.side(on) { off(it, places[it].r) }
+        val bl = path.side(on) { off(it, places[it].bl) }; val br = path.side(on) { off(it, places[it].br) }
+        val sections = (0 until n).map { Section(s[it], g.at(el[it]), g.at(er[it]), g.at(bl[it]), g.at(br[it])) }
+
+        /** The runs of points where [on] holds, broken at the [breaks]. */
+        fun runs(breaks: List<Double>, on: (Int) -> Boolean): List<IntRange> {
+            val out = ArrayList<IntRange>()
+            var from = -1
+            for (i in 0 until n) {
+                val cut = i > 0 && breaks.any { it > s[i - 1] && it <= s[i] }
+                if (from >= 0 && (cut || !on(i))) { if (i - 1 > from) out += from until i; from = -1 }
+                if (from < 0 && on(i)) from = i
+            }
+            if (from in 0 until n - 1) out += from until n
+            return out
+        }
+        val edges = ArrayList<Stroke>()
+        runs(cuts.filter { it.stepL }.map { it.from }) { true }.mapTo(edges) { r -> Stroke(r.map { g.at(el[it]) }) }
+        runs(cuts.filter { it.stepR }.map { it.from }) { true }.mapTo(edges) { r -> Stroke(r.map { g.at(er[it]) }) }
+
+        // Lanes that part: the place of the line between them, and where.
+        val parts = ArrayList<Pair<Int, Double>>()
+        for (i in 1 until cuts.size) {
+            val p = cuts[i - 1]; val c = cuts[i]
+            val taken = end > junction && i == cuts.lastIndex
+            if ((c.stepR || (taken && c.r < p.r)) && c.r < p.r) parts += c.r to c.from
+            if ((c.stepL || (taken && c.l > p.l)) && c.l > p.l) parts += c.l to c.from
+        }
+        val lines = ArrayList<Stroke>()
+        val blocks = ArrayList<Stroke>()
+        for (k in cuts.minOf { it.l } + 1 until cuts.maxOf { it.r }) {
+            val pos = { i: Int -> k + openings.sumOf { it.shift(k, s[i]) } }
+            val edge = { i: Int -> places[i].l < pos(i) - EDGE && places[i].r > pos(i) + EDGE && s[i] <= narrowFrom }
+            val part = { i: Int -> parts.any { (q, m) -> q == k && s[i] <= m && s[i] >= m - BLOCK_M } }
+            val starts = openings.filter { it.moves(k) }.map { it.from } + parts.filter { it.first == k }.flatMap { listOf(it.second - BLOCK_M, it.second) }
+            val p = lazy { path.side(on) { off(it, pos(it)) } }
+            runs(starts) { edge(it) && !part(it) }.mapTo(lines) { r -> Stroke(r.map { g.at(p.value[it]) }) }
+            runs(starts) { edge(it) && part(it) }.mapTo(blocks) { r -> Stroke(r.map { g.at(p.value[it]) }) }
+        }
+
+        // The side roads, each from the lanes it takes or brings. Under the road, so one that
+        // shares a lane with it comes out from beneath its edge.
+        val sides = ArrayList<Ribbon>()
+        val green = ArrayList<Ribbon>()
+        /** Whether [q] is on the road: between its edges at the nearest point. */
+        fun onRoad(q: DoubleArray): Boolean {
+            val i = path.nearest(s, q)
+            val o = path.across(s[i], q)
+            return path.along(s[i], q).let { abs(it) <= space } && o > off(i, places[i].l) + 0.3 && o < off(i, places[i].r) - 0.3
+        }
+        fun side(nodeM: Double, out: List<LatLng>, joins: Boolean, l: Int, r: Int, into: MutableList<Ribbon>) {
+            val ontoLine = into === green
+            val side = Path(g, out, RouteProjection.cumulative(out), 0.0, minOf(SIDE_M, RouteProjection.cumulative(out).last()), space)
+            val t = DoubleArray((side.length / space).toInt() + 1) { it * space }
+            if (t.size < 2) return
+            val k = s.indices.minByOrNull { abs(s[it] - nodeM) } ?: return
+            val node = path.at(nodeM.coerceIn(start, end))
+            val lane = laneM(nodeM)
+            // It sets off square to the route's road, so its edges begin on the road's own.
+            val square = path.normal(nodeM.coerceIn(start, end)).let { if (joins) doubleArrayOf(-it[0], -it[1]) else it }
+            val turned = { i: Int ->
+                val f = (1 - t[i] / SQUARE_M).coerceAtLeast(0.0); val u = side.normal(t[i])
+                val ux = u[0] * (1 - f) + square[0] * f; val uy = u[1] * (1 - f) + square[1] * f; val len = hypot(ux, uy)
+                if (len > 1e-6) doubleArrayOf(ux / len, uy / len) else u
+            }
+            // Its line begins on the route's line, whatever the map has there, and is its own soon after.
+            val gapX = if (nodeM in start..end) node[0] - side.at(0.0)[0] else 0.0
+            val gapY = if (nodeM in start..end) node[1] - side.at(0.0)[1] else 0.0
+            fun lineAt(d: Double): Double { // the road moves over as the line changes lanes, and this with it
+                val m = if (joins) nodeM - d else nodeM + d
+                val i = s.indices.minByOrNull { abs(s[it] - m.coerceIn(start, junction)) } ?: k
+                return places[i].line
+            }
+            /** How far the alternative's lanes have closed onto its line at [d]. */
+            fun closed(d: Double) = if (ontoLine) ((d - ALONE_M) / (side.length - ALONE_M)).coerceIn(0.0, 1.0) else 0.0
+            fun edge(place: Double): List<DoubleArray> = side.side(t, turned) { i ->
+                val wide = (place - lineAt(t[i])) * lane * (if (joins) -1 else 1)
+                val onLine = LANE_M * ((place - l) / (r - l) - 0.5)
+                wide + (onLine - wide) * closed(t[i])
+            }
+                .mapIndexed { i, q -> val f = (1 - t[i] / 100.0).coerceAtLeast(0.0); doubleArrayOf(q[0] + gapX * f, q[1] + gapY * f) }
+            val fadeFrom = side.length - SIDE_FADE_M
+            val o = t.map { if (ontoLine) 1.0 else (1 - (it - fadeFrom) / SIDE_FADE_M).coerceIn(0.0, 1.0) }
+            val le = edge(l.toDouble()); val re = edge(r.toDouble())
+            into += Ribbon(le.map(g::at), re.map(g::at), o)
+            fun strokes(e: List<DoubleArray>, to: MutableList<Stroke>) {
+                for (i in 0 until e.size - 1) if (!onRoad(e[i]) && !onRoad(e[i + 1])) {
+                    val last = to.lastOrNull()
+                    val q = Math.round(o[i] * 10) / 10.0
+                    if (last != null && last.opacity == q && last.pts.last() == g.at(e[i])) to[to.lastIndex] = Stroke(last.pts + g.at(e[i + 1]), q)
+                    else to += Stroke(listOf(g.at(e[i]), g.at(e[i + 1])), q)
+                }
+            }
+            strokes(le, edges); strokes(re, edges)
+            for (b in l + 1 until r) strokes(edge(b.toDouble()).filterIndexed { i, _ -> closed(t[i]) < 0.1 }, lines)
+        }
+        for (sd in sideRoads) {
+            val m = if (sd === split) junction else sd.atM
+            if (m < start - SIDE_M || m > end || (sd.joins && m < start)) continue
+            val after = cuts.indexOfFirst { abs(it.from - m) < 1e-6 && it !== c0 }
+            val c = cutAt(m - 0.1)
+            val wide = if (sd.joins && after > 0) cuts[after] else c
+            val moved = if (after > 0) (if (sd.right) abs(cuts[after].r - cuts[after - 1].r) else abs(cuts[after].l - cuts[after - 1].l)) else 0
+            val lanes = (if (sd.lanes > 0) sd.lanes else maxOf(1, moved)).coerceAtMost(wide.r - wide.l)
+            if (sd.right) side(m, sd.line, sd.joins, wide.r - lanes, wide.r, if (sd === split && alt != null) green else sides)
+            else side(m, sd.line, sd.joins, wide.l, wide.l + lanes, if (sd === split && alt != null) green else sides)
+        }
+        // The alternative's lanes on the road, and where the map has no such road, along its own line.
+        runs(steps0) { places[it].gr - places[it].gl > EDGE && s[it] <= junction }.forEach { r ->
+            val a = path.side(on) { off(it, places[it].gl) }; val b = path.side(on) { off(it, places[it].gr) }
+            green += Ribbon(r.map { g.at(a[it]) }, r.map { g.at(b[it]) }, r.map { 1.0 })
+        }
+        val lastRoad = cutAt(junction - 0.1)
+        if (alt != null && split == null && end > junction && alt.line.size > 1 && lastRoad.gr > lastRoad.gl) {
+            side(junction, alt.line, false, lastRoad.gl, lastRoad.gr, green)
+        }
+        return Drawing(sections, edges, lines, blocks, sides, green)
+    }
+
+    /** The lanes of [alt] that are not among [first] to [last], the ones to use; null for none. */
+    private fun greens(alt: IntRange, first: Int, last: Int): IntRange? = when {
+        alt.last > last -> maxOf(alt.first, last + 1)..alt.last
+        alt.first < first -> alt.first..minOf(alt.last, first - 1)
+        else -> null
+    }
+
+    /**
+     * The step to draw lanes for where this route goes straight on and the alternative leaves with
+     * [other]: its lanes the other way around. A lane the junction marks for both ways is for both.
+     */
+    fun goingOn(other: Maneuver): Maneuver {
+        val left = LaneAhead.sideOf(other) ?: false
+        return other.copy(
+            type = if (left) ManeuverType.KEEP_RIGHT else ManeuverType.KEEP_LEFT,
+            lanes = other.lanes.map { Lane(it.indications, !it.valid || "straight" in it.indications) },
+        )
+    }
+
+    private const val EDGE = 0.05
+    private const val SQUARE_M = 60.0
+    private const val ALONE_M = 100.0
+
+    /** Meters east and north of [origin], and back. */
+    private class Ground(val origin: LatLng) {
+        private val mLat = 111_320.0
+        private val mLng = mLat * cos(Math.toRadians(origin.lat))
+        fun of(p: LatLng) = doubleArrayOf((p.lng - origin.lng) * mLng, (p.lat - origin.lat) * mLat)
+        fun at(q: DoubleArray) = LatLng(origin.lat + q[1] / mLat, origin.lng + q[0] / mLng)
+    }
+
+    /** A line from [from] to [to] meters along it, its bends eased over a few points. */
+    private class Path(g: Ground, line: List<LatLng>, cum: DoubleArray, private val from: Double, to: Double, private val space: Double) {
+        val length = to - from
+        private val n = maxOf(2, kotlin.math.ceil(length / space).toInt() + 1)
+        private val xs: DoubleArray
+        private val ys: DoubleArray
+        init {
+            val p = Array(n) { g.of(RouteProjection.pointAt(line, cum, minOf(to, from + it * space))) }
+            xs = smooth(DoubleArray(n) { p[it][0] }); ys = smooth(DoubleArray(n) { p[it][1] })
+        }
+        fun at(m: Double): DoubleArray {
+            val f = ((m - from) / space).coerceIn(0.0, (n - 1).toDouble())
+            val i = minOf(n - 2, f.toInt())
+            return doubleArrayOf(xs[i] + (xs[i + 1] - xs[i]) * (f - i), ys[i] + (ys[i + 1] - ys[i]) * (f - i))
+        }
+        /** The right-hand normal at [m]. */
+        fun normal(m: Double): DoubleArray {
+            val a = at(m - space); val b = at(m + space)
+            val dx = b[0] - a[0]; val dy = b[1] - a[1]
             val len = hypot(dx, dy)
-            if (len > 1e-6) { nx[i] = dy / len; ny[i] = -dx / len } else if (i > 0) { nx[i] = nx[i - 1]; ny[i] = ny[i - 1] }
+            return if (len > 1e-6) doubleArrayOf(dy / len, -dx / len) else doubleArrayOf(0.0, 0.0)
         }
-        /** The points [off] lanes right of the line; one that would run backward, inside a bend
-         *  tighter than the offset, stays where the last one was. */
-        fun side(from: Int, to: Int, off: (Int) -> Double): List<LatLng> {
-            var px = 0.0; var py = 0.0
-            return (from..to).map { i ->
-                val o = off(i) * laneM(s[i])
-                val qx = cx[i] + nx[i] * o; val qy = cy[i] + ny[i] * o
-                // Forward is the right-hand normal turned left.
-                if (i == from || (qx - px) * -ny[i] + (qy - py) * nx[i] >= 0) { px = qx; py = qy }
-                LatLng(origin.lat + py / mLat, origin.lng + px / mLng)
+        /** The points [off] meters right of the line at each of [s]; one that would run backward,
+         *  inside a bend tighter than the offset, stays where the last one was. */
+        fun side(s: DoubleArray, normal: (Int) -> DoubleArray = { normal(s[it]) }, off: (Int) -> Double): List<DoubleArray> {
+            var last: DoubleArray? = null
+            return s.indices.map { i ->
+                val c = at(s[i]); val u = normal(i); val o = off(i)
+                val q = doubleArrayOf(c[0] + u[0] * o, c[1] + u[1] * o)
+                val p = last
+                if (p == null || (q[0] - p[0]) * -u[1] + (q[1] - p[1]) * u[0] >= -1e-3) last = q
+                last!!
             }
         }
-        val sides = (0..3).map { k -> side(0, n - 1) { edges[it][k] } }
-        val sections = (0 until n).map { Section(s[it], sides[0][it], sides[1][it], sides[2][it], sides[3][it]) }
-        val lines = ArrayList<List<LatLng>>()
-        for ((ci, cut) in cuts.withIndex()) {
-            if (cut.from >= junction) break // the lane lines end at the split
-            val a = cutOf.indexOfFirst { it == ci }
-            if (a < 0) continue
-            val b = minOf(n - 1, cutOf.indexOfLast { it == ci } + 1)
-            if (b > a) for (k in 1 until cut.count) {
-                lines += side(a, b) { edges[it][0] + (edges[it][1] - edges[it][0]) * k / cut.count }
-            }
-        }
-        return Drawing(sections, lines)
+        fun across(m: Double, q: DoubleArray): Double { val c = at(m); val u = normal(m); return (q[0] - c[0]) * u[0] + (q[1] - c[1]) * u[1] }
+        fun along(m: Double, q: DoubleArray): Double { val c = at(m); val u = normal(m); return (q[0] - c[0]) * -u[1] + (q[1] - c[1]) * u[0] }
+        fun nearest(s: DoubleArray, q: DoubleArray): Int = s.indices.minByOrNull { val c = at(s[it]); hypot(q[0] - c[0], q[1] - c[1]) } ?: 0
     }
 
     /** Each value averaged with its neighbors, nearer ones weighing more; the ends stay put. */
     private fun smooth(v: DoubleArray): DoubleArray = DoubleArray(v.size) { i ->
         val r = minOf(SMOOTH, i, v.size - 1 - i)
         var sum = 0.0; var w = 0.0
-        for (d in -r..r) { val k = (r + 1 - kotlin.math.abs(d)).toDouble(); sum += v[i + d] * k; w += k }
+        for (d in -r..r) { val k = (r + 1 - abs(d)).toDouble(); sum += v[i + d] * k; w += k }
         sum / w
     }
 }

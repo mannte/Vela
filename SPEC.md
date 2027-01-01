@@ -4284,7 +4284,7 @@ CRAWL_SIGNAL_BEHIND_M             30   ... or this far behind where the window s
 NETWORK_BACK_MIN_GAP_MS       10_000   NavSession.onNetworkBack at most this often
 MIN_RECHECK_DISTANCE_M         1_500   no recheck this near the destination
 SAME_COURSE_M                    250   a candidate within this of the current line is the same course
-FASTER_THRESHOLD_S                90   minimum saving before a route is offered
+FASTER_THRESHOLD_S               120   minimum saving before a route is offered
 FASTER_MIN_SHARE                 0.1   ...and this share of the time left on the road being driven
 FASTER_ENOUGH_S                  300   ...or this much, whichever is less
 DRIVEN_APART_M                   100   Google's route on this road and the drive's own lie apart no more than this in all
@@ -4446,7 +4446,7 @@ reroute's matched stretches built without their lane detail (`Route.lanesShort`,
   up to `STAND_IN_TURN_WAITS` times per stand-in: a re-check asks without a heading, and from a
   corner its route can begin on the cross street the other way.
 - Different course: offered when it has traffic and real steps, covers every remaining stop,
-  saves more than `FASTER_THRESHOLD_S` and at least `FASTER_MIN_SHARE` of the time left or `FASTER_ENOUGH_S`,
+  saves at least `FASTER_THRESHOLD_S` (120 s, dial `fasterMinS`) and at least `FASTER_MIN_SHARE` of the time left or `FASTER_ENOUGH_S`,
   whichever is less (`NavSession.enoughSaved`), takes no
   less than `MIN_PLAUSIBLE_ETA_FRACTION` of it (Google's time for the current road when it came
   back, above), and in
@@ -11306,11 +11306,35 @@ turns all of it off and brings back the junction's lanes.
   comes from the routing region's id (`LaneProfiles.leftSide`). The arrow shows the lane to be in,
   not the lane the car is in.
 - The shape is worked out as points on the ground every 10 m (5 m in a city) on the line averaged
-  over three points each way, not as a line offset, which spikes at close vertices. A change of
-  lanes is spread over the 80 m after it (40 m in a city), never before it. At the split the lane
-  lines end, the band goes on along the line and the other lanes fall away over the same distance;
-  then the band narrows onto the line. Where the map stops giving a lane count before the junction,
-  the drawing stops there, narrowing over its last 70 m.
+  over three points each way, not as a line offset, which spikes at close vertices.
+- Every lane keeps its place across the road for as long as it exists. Where the count changes,
+  lanes are added or taken at one edge: the side road's side when there is one within 45 m, else
+  the next exit's (added lanes), else the side the junction leaves by. Only that edge moves, over
+  the 80 m after the change (40 m in a city), never before it; lane lines stay whole lanes apart
+  and none crosses the band. A lane more for an exit that already has a lane of its own opens
+  between that lane and the road: the first exit lane keeps to the outside and moves out with the
+  edge (`LaneProfile.exitLanesAt`: by the markings, and where they are missing by the counts, when
+  the exit has as many lanes as the road gained since the last side road). When the arrow's lane changes, the whole drawing moves over under the
+  line, over 150 m (60 m).
+- Side roads (`LaneProfile.SideRoad`, dial `lanesSideRoads`): at the nodes of the route's road the
+  one-way roads that leave or join within 50 degrees of it, followed for 260 m over the ways that
+  carry them on. Of the ways at a node, the one nearest the route's line over 150 m is the route's
+  own. A side road takes or brings its lanes at the node at once, and its own surface runs
+  on from them along its real line, fading out from 100 m to 220 m. So an exit lane opens beside
+  the road and bends away. The lane line between lanes that part is a thick block marking over the
+  last 300 m.
+- At the split the road not taken is such a side road, and the lanes that lead to it run on along
+  it; where the map has none there they fall away over 80 m (40 m). The band goes on along the line
+  and then narrows onto it. Where the map stops giving a lane count before the junction, the
+  drawing stops there, narrowing over its last 70 m.
+- A faster route (4.6) shows on the map in green (`LaneAlternative`, `FasterRouteLayer`, dial
+  `fasterOnMap`): its line from the junction where it leaves the route driven until it is back, and
+  a label 120 m along it with a minus sign and the time it saves. Near that junction the lanes that lead onto it and
+  are not blue are green, and past the split they run on along it and narrow onto its line. The lanes come from either route's step
+  there. Where the route driven has no step and only goes on, its blue lanes are the junction's
+  other way around, a lane marked straight as well counting for both. With no lane count, only the
+  line and the label show. It stays after an offer nobody took, until 100 m past its turn; the X on
+  the card takes it off.
 - It is worked out again every 200 m of travel and at each step, never per fix. It sits above the
   route line and the turn arrows. Route pieces that arrive during the drive are placed over it, so
   the order is checked every second and the band seated again (`MapLayerOrder.laneBandNeedsSeat`).
@@ -13052,8 +13076,10 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `exitEarlyStretchM` | 4800 (`EXIT_EARLY_STRETCH_M`) | `exitEarlyM` to 20000 | remote+adb | `VoiceDials.kt` | the shortest stretch from the merge, ramp, fork or keep before an exit (or the route's start) that has the two-mile line |
 | `exitFarM` | 850 (`EXIT_FAR_M`) | 400 to 1250, 0 turns it off | remote+adb | `VoiceDials.kt` | the farthest out a drive's freeway exit says its first approach line, "In half a mile" |
 | `farNearGapS` | 12 (`NavEngine.FAR_NEAR_GAP_S`) | 0 turns it off, else 1 to 30 | remote+adb | `VoiceDials.kt` | on a drive, a roundabout's or U-turn's far line due less than this many seconds before its near line, at 15 m/s or the car's speed when faster, is not said, and the near line is the step's one approach line (4.6, Guidance) |
-| `fasterEnoughS` | 300 (`FASTER_ENOUGH_S`) | 0, or 90 to 3600 | remote+adb | `NavSession.kt` | a faster route that saves this many seconds is offered even when that is under 10% of the time left; 0 for the 10% alone |
+| `fasterEnoughS` | 300 (`FASTER_ENOUGH_S`) | 0, or 120 to 3600 | remote+adb | `NavSession.kt` | a faster route that saves this many seconds is offered even when that is under 10% of the time left; 0 for the 10% alone |
+| `fasterMinS` | 120 (`FASTER_THRESHOLD_S`) | 30 to 1800 | remote+adb | `NavSession.kt` | the least a faster route saves, in seconds, to be offered and shown on the map (4.6, Rechecks and faster routes) |
 | `fasterOfferTtlS` | 45 (`FASTER_OFFER_TTL_S`) | 0, or 15 to 600 | remote+adb | `NavSession.kt` | an unanswered faster-route offer is dropped as a dismissal after this many seconds, so re-checks go on (4.6, Rechecks and faster routes); 0 never drops it |
+| `fasterOnMap` | 1 | switch | remote+adb | `LaneGuide.kt` | a faster route shows on the drive's map in green, with its lanes and the time it saves (10.2, Lanes ahead); 0 leaves it to the card |
 | `fasterSameReply` | 1 | switch | remote+adb | `NavSession.kt` | a faster route's saving is measured against Google's time for the road being driven in the same reply, else only where the two routes differ (4.6); 0 measures it against the drive's own time left |
 | `fasterTurnOff` | 1 | switch | remote+adb | `NavSession.kt` | a faster route is offered only with its turn off the road being driven far enough ahead, and an offer up goes when the car reaches that turn (4.6, Rechecks and faster routes); 0 offers and takes it wherever the turn is |
 | `fasterTurnOffDropS` | 4 (`FASTER_TURN_OFF_DROP_S`) | 0 to 30 | remote+adb | `NavSession.kt` | an offer up is withdrawn once its turn off this road is this many seconds ahead at the car's speed (at least 40 m) |
@@ -13105,6 +13131,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `lanesNowFreewayS` | 60 (`LaneAhead.FREEWAY_S`) | 10 to 180 | remote+adb | `LaneAhead.kt` | and in seconds of travel, when that is further |
 | `lanesOkMinCityM` | 100 (`LaneAhead.OK_MIN_CITY_M`) | 20 to 500 | remote+adb | `LaneAhead.kt` | a lane one change off is fine for now until this far before a city junction |
 | `lanesOkMinFreewayM` | 800 (`LaneAhead.OK_MIN_FREEWAY_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | and before a freeway junction |
+| `lanesSideRoads` | 1 | switch | remote+adb | `LaneAhead.kt` | the roads that leave and join near a lane decision are drawn with the lanes (10.2, Lanes ahead); 0 lets a lane that ends fall away |
 | `layerDump` | unset | text | adb-only | `MapLayerDump.kt` | each new value logs the map's layer stack once under `VelaLayers` (`scripts/map-layer-order.sh`); set before the map is created, so restart the app |
 | `letterRouteJoin` | 1 | switch | remote+adb | `NavStrings.kt` | English says a route number written as one letter, a space and the number ("E 4", "A 100") as the letter and the number (9.1); 0 says a compass letter as its word and lets an "A" read as the article |
 | `lightInBubble` | 1 | switch | remote+adb | `TurnCallout.kt` | the turn's light or stop sign in its blue street callout (4.9, Street callouts); 0 leaves the callout plain, stepping off the corner's sign, and the sign on the map. Read when the turn changes |
@@ -13597,6 +13624,7 @@ set; a broadcast without it prints no `data=`. The answer is never logged. Every
 | `start` | Start on the route preview; with Simulate driving on, a simulated drive. Refused on a real drive without precise location, whose prompt needs a hand |
 | `end` | ends the drive, the simulated drive or the arrival card, with no confirm |
 | `notice <json>`, `notice clear` | shows a notice as `notices` in calibration would push it (11), in the app's language, over the pushed ones; `clear` removes them. Nothing is saved, and dismissing one records nothing. `scripts/dev-command.sh notice @file.json` sends a file |
+| `faster <lat,lng>` | plans a route from the car by way of that point and puts it up as a faster one saving a made-up 12 minutes, with the card and the green line and no voice. Works on a simulated drive. Refused with no drive on |
 | `sim <lat,lng>`, `sim off` | Simulate my location at that point, the map moved there, or off |
 | `trip`, `trip <n>` | copies the newest recorded trip (or the nth newest) whole, its full trace untrimmed, to `files/dev/trip-<id>.csv` in the app's external folder and answers with its path, fix count and length, never its label. Other apps cannot read that folder; `adb pull` it, then `adb shell rm` it. Answers an error when no trip is recorded |
 

@@ -78,6 +78,12 @@ object DevCommands {
             m.vm.simulateLocationAt(at)
             "ok: simulated location on"
         },
+        Command("faster", "faster <lat,lng>", "put up a faster route by way of it, saving a made-up 12 minutes") { m, a ->
+            val via = point(a) ?: return@Command "error: usage: faster <lat,lng>"
+            if (!m.session.state.value.navigating) return@Command "error: no drive is on"
+            m.vm.devFaster(via, 720.0)
+            "ok: planning it"
+        },
         Command("trip", "trip [n]", "copy the newest recorded trip (n: the nth newest) whole, untrimmed, into the app's own files folder for adb pull") { m, a ->
             m.copyTrip(a.toIntOrNull() ?: 1)
         },

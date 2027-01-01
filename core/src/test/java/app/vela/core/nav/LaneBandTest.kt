@@ -4,6 +4,8 @@ import app.vela.core.model.Lane
 import app.vela.core.model.LatLng
 import app.vela.core.model.Maneuver
 import app.vela.core.model.ManeuverType
+import app.vela.core.model.Route
+import app.vela.core.model.RouteLeg
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -45,19 +47,149 @@ class LaneBandTest {
         // At the end: one lane on the line, at true width.
         assertEquals(-LaneBand.LANE_M / 2, east(d.sections.last().bandLeft), 0.1)
         assertEquals(LaneBand.LANE_M / 2, east(d.sections.last().bandRight), 0.1)
-        assertEquals(3 + 4, d.laneLines.size)
     }
 
     @Test fun theBandStaysPutAtTheSplitWhileTheOtherLanesFallAway() {
         val d = draw()!!
-        d.sections.filter { it.atM < 2600.0 + LaneBand.SLIDE_FREEWAY_M }.forEach {
+        // From where the line has moved over to the exit lane until the other lanes are gone.
+        d.sections.filter { it.atM in 2210.0 + LaneBand.SHIFT_FREEWAY_M..2600.0 + LaneBand.SLIDE_FREEWAY_M }.forEach {
             assertEquals(-0.5 * laneM, east(it.bandLeft), 0.1)
             assertEquals(0.5 * laneM, east(it.bandRight), 0.1)
         }
         d.sections.zipWithNext { a, b -> assertTrue(Math.abs(east(a.left) - east(b.left)) < laneM) }
-        // The lane lines end at the split.
-        val split = 38.55 + 2600.0 / 111_320.0
-        assertTrue(d.laneLines.flatten().all { it.lat < split + 0.0003 })
+    }
+
+    /** The edges of the drawing at [p]'s latitude, and the band's. */
+    private fun at(d: LaneBand.Drawing, p: LatLng) = d.sections.minByOrNull { Math.abs(it.left.lat - p.lat) }!!
+
+    @Test fun aLaneLineKeepsItsPlaceAndNeverCrossesTheBand() {
+        val d = draw()!!
+        // While the exit lane opens, every lane line stays a whole number of lanes off the left edge.
+        val before = (d.laneLines + d.blocks).flatMap { it.pts }.filter { (it.lat - 38.55) * 111_194.9 in 1000.0..2590.0 }
+        assertTrue(before.size > 100)
+        for (q in before) {
+            val s = at(d, q)
+            val lanes = (east(q) - east(s.left)) / laneM
+            assertEquals(Math.round(lanes).toDouble(), lanes, 0.05)
+            // One lane is blue: no line runs inside it.
+            if (s.atM !in 2180.0..2300.0) assertTrue(east(q) <= east(s.bandLeft) + 0.1 || east(q) >= east(s.bandRight) - 0.1)
+        }
+    }
+
+    /** A road off [fromM] along the line, [aside] meters further east every 10 m. */
+    private fun off(fromM: Double, aside: Double, back: Boolean = false) = (0..25).map { i ->
+        val p = RouteProjection.pointAt(line, cum, fromM + i * 10.0 * (if (back) -1 else 1))
+        LatLng(p.lat, p.lng + i * aside / (111_320.0 * Math.cos(Math.toRadians(38.55))))
+    }
+
+    @Test fun anEarlierExitOpensBesideTheBandAndBendsAway() {
+        val own = listOf("none")
+        fun lanes(n: Int, exit: Int) = List(n) { own } + List(exit) { listOf("slight right") }
+        val p = LaneProfile(
+            listOf(
+                LaneProfile.Stretch(0.0, 1500.0, 4, null),
+                LaneProfile.Stretch(1500.0, 1800.0, 5, lanes(4, 1)),
+                LaneProfile.Stretch(1800.0, 2200.0, 4, null), LaneProfile.Stretch(2200.0, 2600.0, 5, null),
+            ),
+            listOf(LaneProfile.SideRoad(1807.0, joins = false, right = true, lanes = 1, line = off(1807.0, 3.0))),
+        )
+        val d = draw(p)!!
+        // The blue lane and the line keep to their lane past the whole exit.
+        d.sections.filter { it.atM < 2190 }.forEach {
+            assertEquals(-0.5 * laneM, east(it.bandLeft), 0.1); assertEquals(0.5 * laneM, east(it.bandRight), 0.1)
+            assertEquals(-3.5 * laneM, east(it.left), 0.1)
+        }
+        // The exit lane is full just before the exit and gone at once at it: the side road has it.
+        assertEquals(1.5 * laneM, east(d.sections.last { it.atM < 1807 }.right), 0.1)
+        assertEquals(0.5 * laneM, east(d.sections.first { it.atM > 1807 }.right), 0.1)
+        val side = d.sides.single()
+        assertEquals(0.5 * laneM, east(side.left.first()), 0.5); assertEquals(1.5 * laneM, east(side.right.first()), 0.5)
+        assertTrue(east(side.left.last()) > 2 * laneM)
+        side.left.forEach { assertTrue(east(it) >= 0.5 * laneM - 0.5) } // never over the blue lane
+        assertEquals(1.0, side.opacity.first(), 0.0); assertTrue(side.opacity.last() < 0.2)
+        // The line between the two is a block marking before the exit.
+        assertTrue(d.blocks.any { b -> b.pts.all { Math.abs(east(it) - 0.5 * laneM) < 0.1 } })
+        // No edge line runs across the exit lane.
+        val split = RouteProjection.pointAt(line, cum, 2590.0).lat
+        d.edges.forEach { e -> e.pts.filter { it.lat < split }.zipWithNext { a, b -> assertTrue(Math.abs(east(a) - east(b)) < laneM / 2) } }
+    }
+
+    @Test fun aSecondExitLaneOpensInsideTheFirst() {
+        fun marks(vararg m: String) = m.map { it.split(";") }
+        val p = LaneProfile(
+            listOf(
+                LaneProfile.Stretch(0.0, 1500.0, 4, null),
+                LaneProfile.Stretch(1500.0, 1800.0, 5, marks("straight", "straight", "straight", "straight;slight right", "slight right")),
+                LaneProfile.Stretch(1800.0, 1890.0, 6, marks("straight", "straight", "straight", "straight", "slight right", "slight right")),
+                LaneProfile.Stretch(1890.0, 2200.0, 4, null), LaneProfile.Stretch(2200.0, 2600.0, 5, null),
+            ),
+            listOf(LaneProfile.SideRoad(1890.0, joins = false, right = true, lanes = 2, line = off(1890.0, 3.0))),
+        )
+        val d = draw(p)!!
+        fun m(q: LatLng) = cum.last() * (q.lat - 38.55) / (line.last().lat - 38.55)
+        // The line between the two exit lanes sets off from the through lane's line and ends a lane
+        // further out, as the outer edge does: the first exit lane keeps to the outside.
+        val between = d.laneLines.single { l -> l.pts.all { m(it) in 1795.0..1895.0 } && east(l.pts.last()) > 1.3 * laneM }
+        assertEquals(0.5 * laneM, east(between.pts.first()), 0.1)
+        assertEquals(1.5 * laneM, east(between.pts.last()), 0.1)
+        for (q in between.pts) assertEquals(laneM, east(at(d, q).right) - east(q), 0.5)
+        // The blue lane beside it does not move.
+        d.sections.filter { it.atM < 2190 }.forEach { assertEquals(0.5 * laneM, east(it.bandRight), 0.1) }
+    }
+
+    @Test fun whoseLaneANewLaneIs() {
+        fun road(vararg n: Int, exit: Int) = LaneProfile(
+            n.mapIndexed { i, c -> LaneProfile.Stretch(i * 300.0, (i + 1) * 300.0, c, null) },
+            listOf(LaneProfile.SideRoad(n.size * 300.0, joins = false, right = true, lanes = exit, line = line)),
+        )
+        // No markings: three lanes, a fourth, then a fifth, for an exit of two.
+        assertEquals(1, road(3, 4, 5, exit = 2).exitLanesAt(600.0, true, 2))
+        // An exit of one: the fourth was a lane of the road itself, so the fifth is the exit's first.
+        assertEquals(0, road(3, 4, 5, exit = 1).exitLanesAt(600.0, true, 1))
+        // The first lane more has none before it.
+        assertEquals(0, road(3, 4, 5, exit = 2).exitLanesAt(300.0, true, 2))
+    }
+
+    @Test fun aRoadThatJoinsBringsItsLane() {
+        val p = LaneProfile(
+            listOf(LaneProfile.Stretch(0.0, 2200.0, 4, null), LaneProfile.Stretch(2200.0, 2600.0, 5, null)),
+            listOf(LaneProfile.SideRoad(2205.0, joins = true, right = true, lanes = 1, line = off(2205.0, 3.0, back = true))),
+        )
+        val d = draw(p)!!
+        assertEquals(0.5 * laneM, east(d.sections.last { it.atM < 2205 }.right), 0.1)
+        assertEquals(1.5 * laneM, east(d.sections.first { it.atM > 2205 }.right), 0.1)
+        // It comes from behind, outside the road.
+        val side = d.sides.single()
+        assertTrue(side.left.all { it.lat <= RouteProjection.pointAt(line, cum, 2215.0).lat })
+        assertTrue((side.left + side.right).all { east(it) >= 0.5 * laneM - 0.5 })
+    }
+
+    @Test fun theAlternativesLanesAreGreenBesideTheBlue() {
+        val on = exit.copy(type = ManeuverType.KEEP_LEFT, lanes = exit.lanes.map { it.copy(valid = !it.valid) })
+        val alt = LaneBand.Alternative(on, off(2600.0, -3.0))
+        val d = LaneBand.draw(line, cum, listOf(exit), 0, 1000.0, 1600.0, 30.0, road, dials, alt)!!
+        // Before the exit lane opens the blue lane is the fourth, and three are green.
+        val g = d.green.first()
+        assertEquals(-3.5 * laneM, east(g.left.first()), 0.1); assertEquals(-0.5 * laneM, east(g.right.first()), 0.1)
+        // Past the split they go on along the alternative's own line.
+        assertTrue(d.green.any { r -> r.left.last().lat > RouteProjection.pointAt(line, cum, 2750.0).lat && east(r.left.last()) < -4.5 * laneM })
+        assertTrue(draw()!!.green.isEmpty())
+    }
+
+    @Test fun whereThisRouteGoesOnTheAlternativeStillHasItsLanes() {
+        val go = LaneBand.goingOn(exit.copy(lanes = exit.lanes.dropLast(2) + listOf(Lane(listOf("straight", "slight right"), true), exit.lanes.last())))
+        assertEquals(listOf(true, true, true, true, false), go.lanes.map { it.valid })
+        fun route(l: List<LatLng>, m: List<Maneuver>) = Route(l, listOf(RouteLeg(3000.0, 100.0, null, m)), 3000.0, 100.0, null)
+        val arrive = Maneuver(ManeuverType.ARRIVE, "x", line.last(), 0.0, 0.0)
+        val away = line.take(26) + off(2780.0, 8.0)
+        val at = exit.copy(location = line[25])
+        val plan = LaneAlternative.plan(route(line, listOf(arrive)), cum, route(away, listOf(at, arrive)), 2850.0)!!
+        assertNull(plan.currentStep)
+        assertEquals(cum[25], plan.junctionM, 2.0)
+        val d = LaneAlternative.draw(plan, line, cum, listOf(arrive), 0, 1300.0, 2000.0, 30.0, road.let { LaneProfile(listOf(LaneProfile.Stretch(0.0, 2400.0, 4, null), LaneProfile.Stretch(2400.0, 2900.0, 5, null))) }, dials)!!
+        val s = d.sections.last { it.atM < cum[25] - 1 }
+        assertTrue(east(s.bandRight) - east(s.bandLeft) > 3.9 * laneM) // four blue
+        assertTrue(d.green.isNotEmpty())
     }
 
     @Test fun theDrawingStopsWhereTheMapHasNoLaneCount() {

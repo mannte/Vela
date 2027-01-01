@@ -312,6 +312,7 @@ internal class NavController(
                         tripAhead = ns.tripAhead,
                         fasterRoute = ns.fasterRoute,
                         fasterSavingSeconds = ns.fasterSavingSeconds,
+                        alternative = ns.alternative,
                         arrivedLabel = ns.destinationLabel,
                         navDestAddress = ns.destinationAddress,
                         arrivedDistanceMeters = ns.tripDistanceMeters,

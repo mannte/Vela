@@ -18,8 +18,8 @@ import org.maplibre.geojson.Point
 
 /**
  * The lane band (SPEC 10.2, Lanes ahead): near a lane decision an opaque road surface over the
- * route line, a blue band over the lanes to use, and the road's edges and lane lines, as
- * [LaneBand.draw] worked them out on the ground. From z15, faded in. The data changes when the
+ * route line, a blue band over the lanes to use, a faster route's lanes in green, the roads that
+ * leave and join beside it, and the road's edges and lane lines, as [LaneBand.draw] worked them out on the ground. From z15, faded in. The data changes when the
  * band does, every couple of hundred meters, never per frame.
  */
 internal object LaneBandLayer {
@@ -52,34 +52,43 @@ internal object LaneBandLayer {
 
     private fun features(d: LaneBand.Drawing): FeatureCollection {
         fun pt(p: LatLng) = Point.fromLngLat(p.lng, p.lat)
+        fun of(k: String, o: Double, g: org.maplibre.geojson.Geometry) =
+            Feature.fromGeometry(g).apply { addStringProperty("k", k); addNumberProperty("o", o) }
         // A quad from each cross-section to the next: one long outline could cross itself in a bend.
-        fun strip(k: String, l: (LaneBand.Section) -> LatLng, r: (LaneBand.Section) -> LatLng) = Feature.fromGeometry(
-            MultiPolygon.fromLngLats(d.sections.zipWithNext { a, b -> listOf(listOf(pt(l(a)), pt(r(a)), pt(r(b)), pt(l(b)), pt(l(a)))) }),
-        ).apply { addStringProperty("k", k) }
-        fun line(k: String, pts: List<LatLng>) = Feature.fromGeometry(LineString.fromLngLats(pts.map(::pt))).apply { addStringProperty("k", k) }
+        fun quad(a: LatLng, b: LatLng, c: LatLng, e: LatLng) = listOf(listOf(pt(a), pt(b), pt(c), pt(e), pt(a)))
+        fun strip(k: String, l: (LaneBand.Section) -> LatLng, r: (LaneBand.Section) -> LatLng) =
+            of(k, 1.0, MultiPolygon.fromLngLats(d.sections.zipWithNext { a, b -> quad(l(a), r(a), r(b), l(b)) }))
+        // One feature per run of the same opacity, so a fade is a dozen features and not a hundred.
+        fun ribbon(k: String, r: LaneBand.Ribbon): List<Feature> = (0 until r.left.size - 1)
+            .groupBy { Math.round(r.opacity[it] * 20) / 20.0 }
+            .map { (o, at) -> of(k, o, MultiPolygon.fromLngLats(at.map { quad(r.left[it], r.right[it], r.right[it + 1], r.left[it + 1]) })) }
+        fun lines(k: String, l: List<LaneBand.Stroke>) = l.map { of(k, it.opacity, LineString.fromLngLats(it.pts.map(::pt))) }
         return FeatureCollection.fromFeatures(
-            listOf(
-                strip("road", { it.left }, { it.right }), strip("band", { it.bandLeft }, { it.bandRight }),
-                line("edge", d.sections.map { it.left }), line("edge", d.sections.map { it.right }),
-            ) + d.laneLines.map { line("line", it) },
+            d.sides.flatMap { ribbon("side", it) } + strip("road", { it.left }, { it.right }) + strip("band", { it.bandLeft }, { it.bandRight }) +
+                d.green.flatMap { ribbon("green", it) } + lines("edge", d.edges) + lines("line", d.laneLines) + lines("block", d.blocks),
         )
     }
 
     private fun addLayers(style: Style, dark: Boolean) {
-        val fade = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(MIN_ZOOM, 0f), Expression.stop(MIN_ZOOM + 0.7f, 1f))
+        val fade = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(MIN_ZOOM, 0f), Expression.stop(MIN_ZOOM + 0.7f, Expression.get("o")))
         val thin = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(15, 1f), Expression.stop(18, 2.4f), Expression.stop(20, 4f))
         fun kind(k: String) = Expression.eq(Expression.get("k"), Expression.literal(k))
         // No antialiasing: it would draw a hairline where two quads meet. The lines cover the edges.
         fun fill(color: String) = arrayOf(PropertyFactory.fillColor(color), PropertyFactory.fillAntialias(false), PropertyFactory.fillOpacity(fade))
-        fun stroke() = arrayOf(
-            PropertyFactory.lineColor("#FFFFFF"), PropertyFactory.lineWidth(thin), PropertyFactory.lineOpacity(fade),
+        val thick = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(15, 2f), Expression.stop(18, 6f), Expression.stop(20, 10f))
+        fun stroke(width: Expression = thin) = arrayOf(
+            PropertyFactory.lineColor("#FFFFFF"), PropertyFactory.lineWidth(width), PropertyFactory.lineOpacity(fade),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         )
+        val road = if (dark) "#39424E" else "#7C8794"
         val layers = listOf(
-            FillLayer("vela-lane-road", SRC).apply { setFilter(kind("road")); setProperties(*fill(if (dark) "#39424E" else "#7C8794")) },
+            FillLayer("vela-lane-sides", SRC).apply { setFilter(kind("side")); setProperties(*fill(road)) },
+            FillLayer("vela-lane-road", SRC).apply { setFilter(kind("road")); setProperties(*fill(road)) },
             FillLayer("vela-lane-band", SRC).apply { setFilter(kind("band")); setProperties(*fill("#2F6FE4")) },
+            FillLayer("vela-lane-green", SRC).apply { setFilter(kind("green")); setProperties(*fill(FasterRouteLayer.GREEN)) },
             LineLayer("vela-lane-edges", SRC).apply { setFilter(kind("edge")); setProperties(*stroke()) },
             LineLayer("vela-lane-lines", SRC).apply { setFilter(kind("line")); setProperties(*stroke(), PropertyFactory.lineDasharray(arrayOf(5f, 6f))) },
+            LineLayer("vela-lane-blocks", SRC).apply { setFilter(kind("block")); setProperties(*stroke(thick), PropertyFactory.lineDasharray(arrayOf(1.2f, 1f))) },
         )
         var slot = MapLayerOrder.laneBand(StyleStack(style))
         for (l in layers) {

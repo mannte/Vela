@@ -70,4 +70,20 @@ class LaneProfilesTest {
         for (id in listOf("great-britain", "great-britain-scotland", "japan-kanto", "india", "malta")) org.junit.Assert.assertTrue(id, LaneProfiles.leftSide(id))
         for (id in listOf("netherlands", "netherlands-utrecht", "indiana", "france", "american-oceania")) org.junit.Assert.assertFalse(id, LaneProfiles.leftSide(id))
     }
+
+    @Test fun theRoadNearestTheLineIsTheRoutesOwn() {
+        // A straight route with a point only every kilometer, and a ramp off to the right at 1,000 m.
+        val line = listOf(LatLng(38.55, -121.74), LatLng(38.57, -121.74))
+        val cum = RouteProjection.cumulative(line)
+        val node = RouteProjection.pointAt(line, cum, 1000.0)
+        fun way(east: Double, north: Double, lanes: Int) = LaneProfiles.Way(lanes, listOf(node, LatLng(node.lat + north, node.lng + east)))
+        val out = LaneProfiles.sideRoads(listOf(way(0.0005, 0.002, 1), way(0.0, 0.002, 3)), line, cum, 1000.0, 0.0, joins = false).single()
+        assertEquals(1, out.lanes); assertEquals(true, out.right); assertEquals(false, out.joins)
+        // One that joins from the left comes from behind.
+        val joined = LaneProfiles.sideRoads(listOf(way(0.0, -0.002, 3), way(-0.0005, -0.002, 1)), line, cum, 1000.0, 0.0, joins = true).single()
+        assertEquals(false, joined.right); assertEquals(true, joined.joins)
+        // A sharp turn is no side road, and a road alone has none.
+        assertEquals(0, LaneProfiles.sideRoads(listOf(way(0.0, 0.002, 3), way(0.002, 0.0002, 1)), line, cum, 1000.0, 0.0, joins = false).size)
+        assertEquals(0, LaneProfiles.sideRoads(listOf(way(0.0, 0.002, 3)), line, cum, 1000.0, 0.0, joins = false).size)
+    }
 }

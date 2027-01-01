@@ -78,9 +78,60 @@ object LaneProfiles {
             }.distinct()
         }
 
+    /** A way out of (or into) a node of the route's road: its lanes and its line from the node outward. */
+    data class Way(val lanes: Int, val line: List<LatLng>)
+
+    /** How far out from the node ways are told apart, and how far a side road is followed, meters. */
+    private const val APART_M = 60.0
+    const val SIDE_ROAD_M = 260.0
+
+    /**
+     * The side roads among the [ways] that leave (or [joins]) the node [atM] meters along [line] ([cum] its cumulative meters),
+     * which heads [bearingDeg] there. The one that stays nearest the line is the route's own road.
+     * The rest count when they set off within [SIDE_ANGLE_DEG] of it: a sharper one is a turn.
+     */
+    fun sideRoads(ways: List<Way>, line: List<LatLng>, cum: DoubleArray, atM: Double, bearingDeg: Double, joins: Boolean): List<LaneProfile.SideRoad> {
+        if (ways.size < 2) return emptyList()
+        val node = ways[0].line[0]
+        val mLng = 111_320.0 * kotlin.math.cos(Math.toRadians(node.lat))
+        fun dx(p: LatLng) = (p.lng - node.lng) * mLng
+        fun dy(p: LatLng) = (p.lat - node.lat) * 111_320.0
+        /** The point [m] along a way, or its end. */
+        fun out(w: Way, m: Double): LatLng {
+            var left = m
+            for (k in 0 until w.line.size - 1) {
+                val d = w.line[k].distanceTo(w.line[k + 1])
+                if (d >= left && d > 0) return LatLng(w.line[k].lat + (w.line[k + 1].lat - w.line[k].lat) * left / d, w.line[k].lng + (w.line[k + 1].lng - w.line[k].lng) * left / d)
+                left -= d
+            }
+            return w.line.last()
+        }
+        // Only the line near the node, every 10 m: a cloverleaf comes back past it, and a straight
+        // road has too few points of its own.
+        val near = (-2..20).map { RouteProjection.pointAt(line, cum, (atM + it * 10.0 * (if (joins) -1 else 1)).coerceIn(0.0, cum.last())) }
+        fun off(p: LatLng): Double = near.zipWithNext { u, v ->
+            val ax = dx(u); val ay = dy(u); val bx = dx(v) - ax; val by = dy(v) - ay
+            val l2 = bx * bx + by * by
+            val t = if (l2 <= 0) 0.0 else (((dx(p) - ax) * bx + (dy(p) - ay) * by) / l2).coerceIn(0.0, 1.0)
+            kotlin.math.hypot(dx(p) - ax - bx * t, dy(p) - ay - by * t)
+        }.min()
+        val ends = ways.map { out(it, APART_M) }
+        val own = ways.indices.minByOrNull { w -> (1..5).sumOf { off(out(ways[w], it * APART_M / 2)) } } ?: return emptyList()
+        val back = if (joins) 180.0 else 0.0
+        val right = Math.toRadians(bearingDeg + 90.0)
+        fun side(p: LatLng) = dx(p) * kotlin.math.sin(right) + dy(p) * kotlin.math.cos(right)
+        return ways.indices.filter { it != own }.mapNotNull { i ->
+            val set = (node.bearingTo(ends[i]) - bearingDeg - back + 540.0 + 360.0) % 360.0 - 180.0
+            if (kotlin.math.abs(set) > SIDE_ANGLE_DEG) return@mapNotNull null
+            LaneProfile.SideRoad(atM, joins, side(ends[i]) > side(ends[own]), ways[i].lanes, ways[i].line)
+        }
+    }
+
+    private const val SIDE_ANGLE_DEG = 50.0
+
     /** Stretches from [samples] and their [reads] (null where no road was found). A sample
      *  stands for the [STEP_M] around it. A read with neither a count nor markings is a gap. */
-    fun build(samples: List<Sample>, reads: List<Read?>, step: Double = STEP_M): LaneProfile? {
+    fun build(samples: List<Sample>, reads: List<Read?>, step: Double = STEP_M, sideRoads: List<LaneProfile.SideRoad> = emptyList()): LaneProfile? {
         val out = ArrayList<LaneProfile.Stretch>()
         var cur: LaneProfile.Stretch? = null
         var missed = 0
@@ -106,6 +157,6 @@ object LaneProfiles {
             missed = 0
         }
         cur?.let(out::add)
-        return if (out.isEmpty()) null else LaneProfile(out)
+        return if (out.isEmpty()) null else LaneProfile(out, sideRoads.sortedBy { it.atM })
     }
 }

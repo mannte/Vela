@@ -64,6 +64,9 @@ class NavSession @Inject constructor(
         val remainingDuration: Double = 0.0,
         val fasterRoute: Route? = null,
         val fasterSavingSeconds: Double = 0.0,
+        /** The faster route for the map, in green: the offer up, and after an offer nobody took,
+         *  until the car has passed its turn. A dismissal by hand takes it off. */
+        val alternative: FasterAlternative? = null,
         // Trip summary, populated on arrival (and carried for the arrival card).
         val destinationLabel: String = "",
         // The destination's address line, when it adds anything beyond [destinationLabel]
@@ -785,6 +788,7 @@ class NavSession @Inject constructor(
                     remainingDistance = r.distanceMeters,
                     remainingDuration = r.durationInTrafficSeconds ?: r.durationSeconds,
                     fasterRoute = null,
+                    alternative = null,
                     nextStop = seededNextStop(r, r.durationInTrafficSeconds ?: r.durationSeconds),
                 )
             }
@@ -1400,6 +1404,7 @@ class NavSession @Inject constructor(
                 remainingDistance = faster.distanceMeters,
                 remainingDuration = faster.durationInTrafficSeconds ?: faster.durationSeconds,
                 fasterRoute = null,
+                alternative = null,
                 nextStop = seededNextStop(faster, faster.durationInTrafficSeconds ?: faster.durationSeconds),
                 fasterSavingSeconds = 0.0,
             )
@@ -1443,7 +1448,7 @@ class NavSession @Inject constructor(
             dismissedFasterKey = routeKey(it)
             dismissedFasterSaving = _state.value.fasterSavingSeconds
         }
-        _state.update { it.copy(fasterRoute = null, fasterSavingSeconds = 0.0) }
+        _state.update { it.copy(fasterRoute = null, fasterSavingSeconds = 0.0, alternative = it.alternative.takeIf { by == FasterBy.EXPIRED || by == FasterBy.COUNTDOWN }) }
         note("dismissed faster route $answer")
     }
 
@@ -1568,6 +1573,7 @@ class NavSession @Inject constructor(
                 remainingDistance = candidate.distanceMeters,
                 remainingDuration = candidateEta,
                 fasterRoute = null,
+                alternative = null,
                 nextStop = seededNextStop(candidate, candidateEta),
             )
         }
@@ -1615,6 +1621,23 @@ class NavSession @Inject constructor(
         // Too short, or a gap in the fixes (a tunnel) stretched it: no judgment.
         slowNow = age in CRAWL_WINDOW_MS..CRAWL_WINDOW_MS * 3 / 2 && crawling(route, m0, traveledM, age / 1000.0, whereShown = true)
         return slowNow && crawling(route, m0, traveledM, age / 1000.0)
+    }
+
+    /**
+     * Puts [candidate] up as a faster route saving [savingS], as a re-check would, without the
+     * voice. For the developer command `faster` (SPEC 14.2). False when it never leaves this route
+     * ahead of the car.
+     */
+    fun offerForTest(candidate: Route, savingS: Double): Boolean {
+        val s = _state.value
+        val current = s.route ?: return false
+        if (!s.navigating) return false
+        val partAt = partsAtM(current, candidate, 0.0)?.takeIf { it > s.nav.traveledM } ?: return false
+        fasterPartAtM = partAt
+        fasterOfferedAtMs = SystemClock.elapsedRealtime()
+        _state.update { it.copy(fasterRoute = candidate, fasterSavingSeconds = savingS, alternative = FasterAlternative(candidate, savingS, partAt)) }
+        note("developer faster route put up")
+        return true
     }
 
     private fun maybeRecheck(loc: LatLng, nav: NavState) {
@@ -1912,7 +1935,7 @@ class NavSession @Inject constructor(
             // when its ETA is traffic-aware and its steps are real (never trade a healthy route for an
             // abbreviated one on the strength of an incomparable ETA).
             val plausible = candidateEta >= baseline * MIN_PLAUSIBLE_ETA_FRACTION && enoughSaved(saving, baseline)
-            if (trafficAware && candidate.hasRealSteps && saving > FASTER_THRESHOLD_S && plausible) {
+            if (trafficAware && candidate.hasRealSteps && saving >= fasterMinS() && plausible) {
                 // Under the least saving picked in Settings, and smaller offers not wanted (#1029).
                 if (!app.vela.core.data.RoutingPrefs.offersFaster(saving)) {
                     note("recheck: kept current route (candidate saves ${saving.toInt()} s, under the " +
@@ -1935,7 +1958,7 @@ class NavSession @Inject constructor(
                     "faster ${candidate.distanceMeters.toInt()} m / ${(candidate.durationInTrafficSeconds ?: candidate.durationSeconds).toInt()} s; measured against $against")
                 fasterPartAtM = partAt ?: Double.NaN
                 fasterOfferedAtMs = SystemClock.elapsedRealtime()
-                _state.update { it.copy(fasterRoute = candidate, fasterSavingSeconds = saving) }
+                _state.update { it.copy(fasterRoute = candidate, fasterSavingSeconds = saving, alternative = partAt?.let { at -> FasterAlternative(candidate, saving, at) }) }
                 voice.fasterRouteChime()
                 kotlinx.coroutines.delay(FASTER_CHIME_LEAD_MS) // let the chime finish before the voice
                 voice.speak(
@@ -1992,6 +2015,7 @@ class NavSession @Inject constructor(
                 remainingDistance = r.distanceMeters,
                 remainingDuration = r.durationInTrafficSeconds ?: r.durationSeconds,
                 fasterRoute = null,
+                alternative = null,
                 nextStop = seededNextStop(r, r.durationInTrafficSeconds ?: r.durationSeconds),
             )
         }
@@ -2396,6 +2420,7 @@ class NavSession @Inject constructor(
                     remainingDistance = r.distanceMeters,
                     remainingDuration = r.durationInTrafficSeconds ?: r.durationSeconds,
                     fasterRoute = null,
+                    alternative = null,
                     nextStop = seededNextStop(r, r.durationInTrafficSeconds ?: r.durationSeconds),
                 )
             }
@@ -3016,7 +3041,10 @@ class NavSession @Inject constructor(
             val (_, perp) = NavEngine.projectAlong(line, cum, car, 0.0, CAR_ON_CANDIDATE_ALONG_M)
             return perp <= CAR_ON_CANDIDATE_M
         }
-        const val FASTER_THRESHOLD_S = 90.0        // only offer if it saves real time
+        const val FASTER_THRESHOLD_S = 120.0       // only offer if it saves real time
+        /** The least a faster route saves to be offered and shown, seconds (dial `fasterMinS`). */
+        internal fun fasterMinS(): Double =
+            app.vela.core.config.CalibrationStore.latest.tune("fasterMinS", FASTER_THRESHOLD_S).let { if (it.isFinite()) it.coerceIn(30.0, 1800.0) else FASTER_THRESHOLD_S }
         /** ...and this share of the time left on the road being driven. */
         const val FASTER_MIN_SHARE = 0.1
         /** ...or this much, when the share is more: a tenth of a long drive is a lot of minutes. */

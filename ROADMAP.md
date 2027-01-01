@@ -428,6 +428,9 @@ Each says what a check would look at. Take one off the list when it has been see
   drive: a freeway exit with a downloaded region (the exit lane appears where it begins), an exit
   then a keep on the ramp (the steps), and whether the drawn road, wider than the real one, reads
   well beside a parallel road.
+- A faster route in green on the drive's map, with its lanes and the time it saves (SPEC 10.2,
+  Lanes ahead, dial `fasterOnMap`): unit tests and a made-up offer on a simulated drive. Not yet
+  seen: one that live traffic brings.
 
 #### Leaving a lot, and re-checks
 

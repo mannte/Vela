@@ -3582,6 +3582,19 @@ fun VelaMapView(
             if (style.isFullyLoaded) runCatching { LaneBandLayer.clear(style) }
         }
     }
+    // FASTER ROUTE (SPEC 10.2, Lanes ahead): its green line and the time it saves, while one is up.
+    LaunchedEffect(styleRef) {
+        val style = styleRef ?: return@LaunchedEffect
+        try {
+            app.vela.ui.nav.LaneGuide.faster.collectLatest { d ->
+                while (!style.isFullyLoaded) kotlinx.coroutines.delay(300)
+                runCatching { FasterRouteLayer.apply(style, d, context.resources.displayMetrics.density) }
+                    .onFailure { android.util.Log.w("VelaLanes", "faster route: not drawn", it) }
+            }
+        } finally {
+            if (style.isFullyLoaded) runCatching { FasterRouteLayer.clear(style) }
+        }
+    }
     LaunchedEffect(styleRef, darkTheme) {
         val style = styleRef ?: return@LaunchedEffect
         var box: DoubleArray? = null
@@ -7801,7 +7814,7 @@ private fun fillKey(n: String): String =
  *  bitmap per theme; addImage with the same id replaces, so a theme flip just re-registers. */
 /** A route time bubble: the nav callout's chip-with-tail in a given fill, registered stretchable
  *  with the same zones so icon-text-fit widens it around any label. */
-private fun addRouteBubbleImage(st: Style, id: String, fill: Int, edge: Int, d: Float) {
+internal fun addRouteBubbleImage(st: Style, id: String, fill: Int, edge: Int, d: Float) {
     val w = (46 * d).toInt(); val bodyH = 26 * d; val h = (bodyH + 7 * d).toInt(); val r = 8 * d
     val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)

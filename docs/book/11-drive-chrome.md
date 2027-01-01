@@ -134,9 +134,17 @@ blue band over the lanes to be in. It is a drawing laid along the route, wider t
 across at freeway zoom. The surface is opaque and hides the map's own road, so the two never have
 to line up. The route and your arrow run down the lane to be in: of the blue lanes, the one on the
 side of the turn after this one when that follows soon, else the rightmost (the leftmost where
-traffic drives on the left). At the split the blue goes straight on along your route and the other
-lanes fall away beside it. The camera tilts to 60 degrees while it shows and comes half a zoom
+traffic drives on the left). Each lane keeps its place from where it begins to where it ends. An
+exit lane opens at the outer edge, runs along beside the road and bends away at its exit, with a
+thick block marking between it and your lanes. Where a second exit lane is added, the first keeps
+to the outside and the new one opens between it and the road. A slip road comes in the same way. At the split
+the blue goes on along your route and the other lanes follow their own road, fading out. The camera tilts to 60 degrees while it shows and comes half a zoom
 level closer for the last 500 m. The car's card gets the same row as its lane image.
+
+While a faster route is on offer the map shows it in green: its line from where it leaves yours,
+the lanes that lead onto it beside your blue ones, and the time it saves on a label at the split.
+It stays there after an offer you let pass, until you have passed its turn. Dismiss the card and it
+goes.
 
 Vela never says which lane the car is in. A phone has no camera on the road, and GPS is not that
 precise. Every threshold here is a dial, and `lanesNow` turns it all off (SPEC 10.2, Lanes ahead).

@@ -370,6 +370,7 @@ data class MapUiState(
     val maneuverText: String = "",
     val fasterRoute: Route? = null,
     val fasterSavingSeconds: Double = 0.0,
+    val alternative: app.vela.core.nav.FasterAlternative? = null,
     val arrivedLabel: String = "",
     /** The way the finished drive actually went, when it left the planned route ("save the way you
      *  drove", issue #622); null when there is nothing to offer. */
@@ -5914,6 +5915,21 @@ class MapViewModel @Inject constructor(
 
     /** Leave step-preview (the banner swipe / steps list) and return to live nav. */
     fun clearPreview() = _state.update { it.copy(previewStepIndex = null) }
+
+    /** Plans a route through [via] to the drive's end and puts it up as a faster one that saves
+     *  [savingS], for the developer command `faster`. */
+    fun devFaster(via: LatLng, savingS: Double) {
+        val ns = navSession.state.value
+        val route = ns.route ?: return
+        val cum = app.vela.core.nav.RouteProjection.cumulative(route.polyline)
+        val from = app.vela.core.nav.RouteProjection.pointAt(route.polyline, cum, ns.nav.traveledM)
+        viewModelScope.launch {
+            val up = runCatching {
+                dataSource.directions(from, route.polyline.last(), TravelMode.DRIVE, listOf(via)).firstOrNull()?.let { navSession.offerForTest(it, savingS) }
+            }.getOrNull() == true
+            android.util.Log.i("VelaLanes", "developer faster route: ${if (up) "up" else "none"}")
+        }
+    }
 
     /** Read the drive route's lane profile from the installed regions (LaneGuide), once per route. */
     fun ensureLaneProfile(route: app.vela.core.model.Route?) =
