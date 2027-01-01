@@ -427,6 +427,8 @@ Each says what a check would look at. Take one off the list when it has been see
   drive: a freeway exit with a downloaded region (the exit lane appears where it begins), an exit
   then a keep on the ramp, and whether the drawn road, wider than the real one, reads
   well beside a parallel road.
+- The camera showing the destination over the last 700 m with Zoom to the next turn off (SPEC 4.7,
+  dial `arriveFrameM`): a simulated drive on the phone. Not yet seen on the car screen.
 - A faster route in green on the drive's map, with its lanes and the time it saves (SPEC 10.2,
   Lanes ahead, dial `fasterOnMap`): unit tests and a made-up offer on a simulated drive. Not yet
   seen: one that live traffic brings.

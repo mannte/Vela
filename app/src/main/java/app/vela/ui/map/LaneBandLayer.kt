@@ -60,15 +60,29 @@ internal object LaneBandLayer {
         fun strip(k: String, l: (LaneBand.Section) -> LatLng, r: (LaneBand.Section) -> LatLng) =
             of(k, 1.0, MultiPolygon.fromLngLats(d.sections.zipWithNext { a, b -> quad(l(a), r(a), r(b), l(b)) }))
         // One feature per run of the same opacity, so a fade is a dozen features and not a hundred.
+        // Where it fades, each piece is cut in FADE_CUTS, so no step in it is seen.
         fun ribbon(k: String, r: LaneBand.Ribbon): List<Feature> = (0 until r.left.size - 1)
-            .groupBy { Math.round(r.opacity[it] * 20) / 20.0 }
-            .map { (o, at) -> of(k, o, MultiPolygon.fromLngLats(at.map { quad(r.left[it], r.right[it], r.right[it + 1], r.left[it + 1]) })) }
+            .flatMap { i ->
+                val cuts = if (r.opacity[i] == r.opacity[i + 1]) 1 else FADE_CUTS
+                (0 until cuts).map { c ->
+                    val f = c.toDouble() / cuts; val t = (c + 1.0) / cuts
+                    val a = between(r.left[i], r.left[i + 1], f); val b = between(r.right[i], r.right[i + 1], f)
+                    (r.opacity[i] + (r.opacity[i + 1] - r.opacity[i]) * f) to quad(a, b, between(r.right[i], r.right[i + 1], t), between(r.left[i], r.left[i + 1], t))
+                }
+            }
+            .groupBy { Math.round(it.first * 50) / 50.0 }
+            .map { (o, at) -> of(k, o, MultiPolygon.fromLngLats(at.map { it.second })) }
         fun lines(k: String, l: List<LaneBand.Stroke>) = l.map { of(k, it.opacity, LineString.fromLngLats(it.pts.map(::pt))) }
         return FeatureCollection.fromFeatures(
             d.sides.flatMap { ribbon("side", it) } + strip("road", { it.left }, { it.right }) + strip("band", { it.bandLeft }, { it.bandRight }) +
                 d.green.flatMap { ribbon("green", it) } + lines("edge", d.edges) + lines("line", d.laneLines) + lines("block", d.blocks),
         )
     }
+
+    private fun between(a: LatLng, b: LatLng, f: Double) =
+        if (f <= 0.0) a else if (f >= 1.0) b else LatLng(a.lat + (b.lat - a.lat) * f, a.lng + (b.lng - a.lng) * f)
+
+    private const val FADE_CUTS = 4
 
     private fun addLayers(style: Style, dark: Boolean) {
         val fade = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(MIN_ZOOM, 0f), Expression.stop(MIN_ZOOM + 0.7f, Expression.get("o")))

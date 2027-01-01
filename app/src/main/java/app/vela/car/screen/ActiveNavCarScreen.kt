@@ -438,7 +438,7 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
          *  when that is not the name again, as the phone's arrival card shows them. */
         fun arrivalLines(name: String, address: String): List<String> = listOfNotNull(
             name.takeIf { it.isNotBlank() },
-            address.takeIf { it.isNotBlank() && !it.equals(name, ignoreCase = true) },
+            app.vela.core.nav.PlaceLines.addressUnder(name, address),
         )
     }
 }

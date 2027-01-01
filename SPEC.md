@@ -2026,7 +2026,9 @@ no steps.
   first number, the one its shield shows: "Merge onto US 50".
   `OsrmRouterTest.anUnnamedRoadWithTwoNumbersIsSaidByTheFirst`.
 - `RouteGeometry.foldSameRoadMerges` folds a merge onto the road the driver is already on into
-  the step before, which takes its length, road and ref. "Already on" means the road or ref the
+  the step before, which takes its length, road and ref. Where the step before is on another road (a
+  ramp with its own number) the merge's road is a rename at that point, or the road label kept the
+  ramp's number for the rest of the leg. "Already on" means the road or ref the
   earlier steps entered is the merge's, or the step before pointed toward it and has run more
   than `EXIT_COMPLEX_GAP_M` (500 m). The merge at the end of a ramp is kept. `SameRoadMergeTest`.
 - `RouteGeometry.roundaboutMod` words an OSRM roundabout from `RoundaboutGeometry.exitAngleDeg`
@@ -4871,6 +4873,11 @@ leaves visible. At the default display and font size the frame is unchanged.
   column, and the frame is the default.
 - On a 1080 x 2340 px, 420 dpi fixture: card bottom at 250 dp, no change. At 546 dpi with the card
   capped at a third of the screen (about 257 dp), the zoom pulls back about 0.8 levels.
+
+Within `arriveFrameM` (700 m) of the destination, with the arrival next, the camera frames the
+destination by the rules below with the setting off too (`NavTurnTarget.framesArrival`), on the phone
+and in the car: at street speed the speed's zoom shows too little road to see it coming. A point to
+the left is also framed clear of the phone's route bar.
 
 Zoom to the next turn (`ZoomToTurn`, Settings > Navigation, off by default; issue #781):
 
@@ -11274,7 +11281,8 @@ step has a lane decision (two or more lanes, some usable and some not, `LaneAhea
 map draws the lanes of the road under the car (`LaneAhead.advise`, `LaneBand`), and the phone's
 card shows one row, the lanes at the junction (`Advice.junction`, `LaneNowStrip`). Until the drawing
 starts, the step's lanes and Google's lane words stay off the card. Dial `lanesNow` (on)
-turns all of it off and brings back the card's own rule for the junction's lanes.
+turns all of it off and brings back the card's own rule for the junction's lanes. The map leaves
+real turns to the card (below).
 
 - When: `lanesNowCityM` (300 m) before a city junction; before a freeway one (a ramp, fork, keep
   or merge on a fast road, or the car at 19.4 m/s or more) `lanesNowFreewayM` (2,000 m) or `lanesNowFreewayS`
@@ -11314,7 +11322,7 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   (1,000 m) after this one are in `Advice.stages`, for the lane the arrow is drawn in.
 - The phone never says which lane the car is in: it has no camera, and GPS is not that precise.
 - The map draws the lanes (`LaneBand`, `LaneBandLayer`): from 60 m behind the car to 150 m past
-  the junction, an opaque road surface over the route line, a blue band over the USE lanes, white
+  the last junction it runs through (below), an opaque road surface over the route line, a blue band over the USE lanes, white
   road edges and dashed lane lines, from z14.5, faded in from z15 to z15.7. The basemap draws roads
   at a width of its own, so the lanes are drawn `lanesBandScale` (4) times their true 3.5 m before a
   freeway junction (a ramp, fork, keep or merge) and `lanesBandScaleCity` (2) times before any
@@ -11345,6 +11353,19 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   on from them along its real line, fading out from 100 m to 220 m. So an exit lane opens beside
   the road and bends away. The lane line between lanes that part is a thick block marking over the
   last 300 m.
+- It runs from junction to junction (`LaneBand.nodes`), each stretch with the lanes of the junction
+  it leads to. The road behind the last split keeps that split's lanes and its side road: lined up
+  with the next junction's, the blue jumped to other lanes there and the old road crossed the ramp.
+  A decision whose lanes show as soon as that junction is passed (`lanesNowFreewayM` of it for a
+  freeway one, `lanesNowCityM` in a city) is drawn in the same drawing once the junction is within
+  1,000 m, so a ramp that forks keeps its lanes from the one split to the next. Just
+  past a junction with nothing near ahead the drawing stays until 150 m past it
+  (`LaneBand.passing`), with the camera back at its own zoom: a step ends where the map splits the
+  road, and the lanes part on the ground later.
+- Before a real turn (left, right, sharp or a U-turn) the map draws no lanes (`LaneBand.drawn`): the
+  card's arrows say it, and the lanes of one arm of a crossing without the rest of it read wrong.
+  OpenStreetMap has no lanes for a whole crossing. With dial `lanesAtTurns` they are drawn, and the
+  lanes that do not turn end at the corner.
 - At the split the road not taken is such a side road, and the lanes that lead to it run on along
   it; where the map has none there they fall away over 80 m (40 m). The band goes on along the line
   and then narrows onto it. Where the map stops giving a lane count before the junction, the
@@ -12015,7 +12036,8 @@ car does not gray Vela out while in gear.
   screen becomes the arrival card and stays until Done, on the car or the phone, or a new drive.
   The card is a `MessageInfo` in the turn card's place: "You've arrived" (`nav_arrived`), the
   destination's name and, when it adds anything, its address (`destinationLabel`,
-  `destinationAddress`, as the phone's card shows them), and the arrival's flag glyph. A drive
+  `destinationAddress`, as the phone's card shows them; `PlaceLines.addressUnder`: under a name that is
+  the address's own start only the rest shows, so the street is not said twice), and the arrival's flag glyph. A drive
   started on the car takes both from the row it was picked from (a search or nearby result,
   Home, Work, a recent or a saved place) through `NavSession.destinationDisplay`, as the phone's
   start does; a navigation intent has no address. The action
@@ -13128,6 +13150,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `arriveAheadDeg` | 35 (`NavEngine.ARRIVE_AHEAD_DEG`) | 0 turns it off, else up to 80 | remote+adb | `NavEngine.kt` | a destination within this many degrees of straight on past the end of the route's line, its direction over the last 8 m, has no side: "You will arrive at your destination", "You have arrived" (4.6, Guidance) |
 | `arriveAheadRouterDeg` | 20 (`NavEngine.ARRIVE_AHEAD_ROUTER_DEG`) | 0 keeps every such side, else up to `arriveAheadDeg` | remote+adb | `NavEngine.kt` | the same for a side the router read against its own line (an OSRM, Valhalla or on-phone route): taken away only this near straight on |
 | `arriveDetourM` | 5 (`NavEngine.ARRIVE_DETOUR_M`) | 0 to 40 | remote+adb | `NavEngine.kt` | the straight-line arrivals (40 m moving, 60 m stopped) count on the line only when the line left to the arrival is at most this longer than the straight line to it: no arriving before a last corner, such as the turn into a lot (4.6, Guidance) |
+| `arriveFrameM` | 700 (`NavTurnTarget.ARRIVE_FRAME_M`) | 0 to 3000 | remote+adb | `NavFraming.kt` | within this of the destination in a straight line, with the arrival next, the drive camera zooms out far enough to show it, with Zoom to the next turn off too (4.7, Framing); 0 leaves the speed's zoom |
 | `arriveNearM` | 25 (`NavEngine.ARRIVE_NEAR_M`) | 0 to 40 | remote+adb | `NavEngine.kt` | within this of the arrival in a straight line the straight-line arrivals count whatever the line does |
 | `arriveOffLineM` | 20 (`NavEngine.ARRIVE_OFF_LINE_M`) | 5 to 60 | remote+adb | `NavEngine.kt` | a car this far or more off the line has left it, and the straight-line arrivals count as before |
 | `arriveOnLine` | 1 | switch | remote+adb | `NavEngine.kt` | the straight-line arrivals wait for a car on a line that still turns before its end (`arriveDetourM`, `arriveNearM`, `arriveOffLineM`); 0 off |
@@ -13238,6 +13261,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `keepUpdatingNotice` | unset | 1 on, 0 off; unset or below 0 follows the date | remote+adb | `KeepUpdating.kt` | the one-time "Keep Vela updating" notice on a phone with Google's verifier; unset, it shows from `keepUpdatingNoticeFrom` on (15, Keep Vela updating) |
 | `keepUpdatingNoticeFrom` | 20822 (2027-01-04) | 20454 to 22279 (2026-01-01 to 2030-12-31) | remote+adb | `KeepUpdating.kt` | the first day, in days since 1970-01-01 on the phone's calendar, that the "Keep Vela updating" notice shows while `keepUpdatingNotice` is unset (15, Keep Vela updating) |
 | `keepUpdatingShow` | unset | 1 or 2, else none | adb-only | `KeepUpdating.kt` | shows the "Keep Vela updating" notice (1) or the "The update didn't install" message (2) at this launch on any phone, past every other test, and Settings > About's row as on a phone that checks (15, Keep Vela updating) |
+| `lanesAtTurns` | 0 | switch | remote+adb | `LaneAhead.kt` | 1 draws the lanes on the map before a real turn too, not only before a fork, an exit or a keep (10.2, Lanes ahead) |
 | `lanesBandOut` | 0.45 (`LaneAhead.BAND_OUT`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera stands back while the lanes are drawn and the junction is far off (10.2, Lanes ahead) |
 | `lanesBandOutM` | 640 (`LaneAhead.BAND_OUT_M`) | 0 to 3000 | remote+adb | `LaneAhead.kt` | how far before the junction that starts to change toward `lanesBandZoom` |
 | `lanesBandScale` | 4 (`LaneAhead.BAND_SCALE`) | 1 to 6 | remote+adb | `LaneAhead.kt` | how many times their true width the map draws the lanes before a freeway junction (10.2, Lanes ahead) |

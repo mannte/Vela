@@ -29,6 +29,7 @@ internal class CarLaneBand {
     private var route: Route? = null
     private var cum: DoubleArray? = null
     private var step = -1
+    private var passing = false
     private var bucket = -1
     private var profile: LaneProfile? = null
 
@@ -41,14 +42,16 @@ internal class CarLaneBand {
         val p = LaneGuide.profileFor(r)
         val toM = s.nav.distanceToNextManeuver
         val advice = LaneAhead.advise(r.maneuvers, s.nav.stepIndex, toM, speedMps, p, s.nav.traveledM, dials)
-        if (advice == null) { clear(); return }
-        zoomStep = LaneAhead.zoomStep(toM, dials)
+        val past = advice == null && LaneBand.passing(r.maneuvers, s.nav.stepIndex, s.nav.traveledM, toM, p, dials)
+        if (advice == null && !past) { clear(); return }
+        zoomStep = if (past) 0.0 else LaneAhead.zoomStep(toM, dials)
         val b = (s.nav.traveledM / LaneGuide.BAND_EVERY_M).toInt()
-        if (drawing != null && r === route && s.nav.stepIndex == step && b == bucket && p === profile) return
+        if (drawing != null && r === route && s.nav.stepIndex == step && past == passing && b == bucket && p === profile) return
         if (r !== route || cum == null) cum = RouteProjection.cumulative(r.polyline)
-        route = r; step = s.nav.stepIndex; bucket = b; profile = p
+        route = r; step = s.nav.stepIndex; passing = past; bucket = b; profile = p
         tiltDeg = app.vela.ui.AppTune.value("lanesBandTilt", LaneGuide.BAND_TILT_DEG).coerceIn(0.0, 60.0)
         drawing = LaneBand.draw(r.polyline, cum!!, r.maneuvers, step, s.nav.traveledM, toM, speedMps, p, dials)
+        if (drawing == null) zoomStep = 0.0
     }
 
     fun clear() {

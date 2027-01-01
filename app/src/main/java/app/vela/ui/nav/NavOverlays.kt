@@ -505,7 +505,7 @@ fun ManeuverBanner(
                     // repeat the instruction text.
                     if (showInstructionText && type == ManeuverType.ARRIVE) {
                         val name = destName?.trim().orEmpty()
-                        val addr = destAddress?.trim()?.takeIf { it.isNotEmpty() && !it.equals(name, ignoreCase = true) }
+                        val addr = app.vela.core.nav.PlaceLines.addressUnder(name, destAddress)
                         if (name.isNotEmpty() && !text.contains(name, ignoreCase = true)) {
                             Text(
                                 name,
@@ -1534,8 +1534,8 @@ fun ArrivalSummary(
                     if (destinationLabel.isNotBlank()) {
                         Text(destinationLabel, style = MaterialTheme.typography.bodyLarge)
                     }
-                    if (destinationAddress.isNotBlank() && !destinationAddress.equals(destinationLabel, ignoreCase = true)) {
-                        Text(destinationAddress, style = MaterialTheme.typography.bodyMedium)
+                    app.vela.core.nav.PlaceLines.addressUnder(destinationLabel, destinationAddress)?.let {
+                        Text(it, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

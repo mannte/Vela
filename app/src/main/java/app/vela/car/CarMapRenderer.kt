@@ -128,6 +128,7 @@ class CarMapRenderer internal constructor(
     private var turnRoute: Route? = null
     private var turnStep = -1
     private var turnPoint: LatLng? = null
+    private var turnArrives = false
     private var following = true // pan turns this off in browse
     // The phone's free-drive latch: once the smoothed speed passes DRIVE_LATCH_MPS with a course
     // known, the view is heading-up with no route and stays so at a red light; it lets go when the
@@ -1571,12 +1572,14 @@ class CarMapRenderer internal constructor(
     private fun turnFramed(nav: Boolean, speed: Double): Double {
         val from = puck
         val st = navSession.state.value
-        if (!nav || from == null || !app.vela.ui.ZoomToTurn.on.value || !headingUp()) { turnYaw = 0.0; return speed }
+        if (!nav || from == null || !headingUp()) { turnYaw = 0.0; return speed }
         if (st.route !== turnRoute || st.nav.stepIndex != turnStep) {
             turnRoute = st.route; turnStep = st.nav.stepIndex
             turnPoint = app.vela.ui.map.NavTurnTarget.pointFor(st.route, st.nav.stepIndex)
+            turnArrives = app.vela.ui.map.NavTurnTarget.arrivesAt(st.route, st.nav.stepIndex)
         }
         val target = turnPoint ?: run { turnYaw = 0.0; return speed }
+        if (!app.vela.ui.ZoomToTurn.on.value && !app.vela.ui.map.NavTurnTarget.framesArrival(turnArrives, from.distanceTo(target))) { turnYaw = 0.0; return speed }
         val area = framingArea()
         val row = puckRowY(area)
         val upPx = row - area.top - TURN_MARGIN_PX

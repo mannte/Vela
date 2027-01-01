@@ -65,6 +65,8 @@ object LaneAhead {
         val bandOut: Double = BAND_OUT,
         val bandOutM: Double = BAND_OUT_M,
         val sideRoads: Boolean = true,
+        /** Draw the lanes on the map before a real turn too, not only before a fork or an exit. */
+        val atTurns: Boolean = false,
     ) {
         companion object {
             fun current(): Dials {
@@ -84,6 +86,7 @@ object LaneAhead {
                     bandOut = c.tune("lanesBandOut", BAND_OUT).coerceIn(0.0, 2.0),
                     bandOutM = c.tune("lanesBandOutM", BAND_OUT_M).coerceIn(0.0, 3000.0),
                     sideRoads = c.tune("lanesSideRoads", 1.0) >= 0.5,
+                    atTurns = c.tune("lanesAtTurns", 0.0) >= 0.5,
                 )
             }
         }
@@ -144,6 +147,11 @@ object LaneAhead {
      */
     internal fun freewayJunction(m: Maneuver, profile: LaneProfile?, atM: Double?): Boolean =
         m.type in FREEWAY_TYPES && (atM?.let { profile?.roadBefore(it) } != LaneProfile.Road.OTHER)
+
+    /** How closely step [m], [atM] along the route, has to follow another junction for its lanes to
+     *  be drawn on from that one: where they would show as soon as that one is passed. */
+    internal fun chainedWithin(m: Maneuver, profile: LaneProfile?, atM: Double, dials: Dials): Double =
+        if (freewayJunction(m, profile, atM)) dials.freewayM else dials.cityM
 
     /** Whether [lanes] say anything: two or more, at least one usable and at least one not. */
     fun decides(lanes: List<Lane>): Boolean = lanes.size >= 2 && lanes.any { it.valid } && lanes.any { !it.valid }

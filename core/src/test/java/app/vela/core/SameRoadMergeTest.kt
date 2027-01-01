@@ -24,6 +24,18 @@ class SameRoadMergeTest {
         assertEquals("I 80", out[1].ref)
     }
 
+    @Test fun `past a folded merge the road label is the road merged onto`() {
+        val steps = listOf(
+            m(ManeuverType.RAMP_RIGHT, "Take the exit toward I 80: Davis", 1500.0, ref = "CA 113"),
+            m(ManeuverType.MERGE, "Merge onto I 80", 2400.0, ref = "I 80"),
+            m(ManeuverType.RAMP_RIGHT, "Take the exit toward Downtown", 600.0),
+        )
+        val out = RouteGeometry.foldSameRoadMerges(steps)
+        assertEquals(2, out.size)
+        assertEquals("CA 113", out[0].roadAt(1000.0).second)
+        assertEquals("I 80", out[0].roadAt(1600.0).second)
+    }
+
     @Test fun `the merge at the end of the ramp, just after its fork, is kept`() {
         val steps = listOf(
             m(ManeuverType.FORK_LEFT, "Keep slight left toward I 80 West: Davis", 150.0),

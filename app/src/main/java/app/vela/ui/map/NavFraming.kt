@@ -496,6 +496,9 @@ internal object NavFraming {
  */
 internal object NavTurnTarget {
     @JvmField var point: app.vela.core.model.LatLng? = null
+
+    /** Whether [point] is where the trip, or this part of it, ends. */
+    @JvmField var arrives = false
     private var route: app.vela.core.model.Route? = null
     private var step = -1
 
@@ -504,7 +507,23 @@ internal object NavTurnTarget {
         this.route = route
         step = stepIndex
         point = pointFor(route, stepIndex)
+        arrives = arrivesAt(route, stepIndex)
     }
+
+    /** Whether the next thing to do on [route] from [stepIndex] is to arrive. */
+    fun arrivesAt(route: app.vela.core.model.Route?, stepIndex: Int): Boolean =
+        route?.maneuvers?.drop(stepIndex)?.firstOrNull { !quiet(it) }?.type == app.vela.core.model.ManeuverType.ARRIVE
+
+    /** Whether the camera frames the destination [groundM] meters off, with "Zoom to the next turn"
+     *  off too: the speed's zoom at street speed shows too little road to see it coming (dial
+     *  `arriveFrameM`, 0 for never). */
+    fun framesArrival(arrives: Boolean, groundM: Double): Boolean =
+        arrives && groundM <= app.vela.ui.AppTune.value("arriveFrameM", ARRIVE_FRAME_M).coerceIn(0.0, 3000.0)
+
+    /** [framesArrival] for the phone's own target, from [from]. */
+    fun framesArrival(from: app.vela.core.model.LatLng): Boolean = point?.let { framesArrival(arrives, from.distanceTo(it)) } == true
+
+    const val ARRIVE_FRAME_M = 700.0
 
     /** The point a drive on [route] at [stepIndex] frames, null with none; the car reads it too. */
     fun pointFor(route: app.vela.core.model.Route?, stepIndex: Int): app.vela.core.model.LatLng? = route?.let { r ->
@@ -691,8 +710,12 @@ internal class NavFramer {
         val heightDp = mapHeightPx / d.toDouble()
         val ahead = NavFraming.turnZoomFlattening(groundM, upDp, heightDp, tiltDeg, from.lat)
         if (headingDeg.isNaN()) return ahead
-        val halfDp = mapWidthPx / 2.0 / d - NavFraming.TURN_SIDE_MARGIN_DP
-        return NavFraming.withSide(ahead, groundM, from.bearingTo(target) - headingDeg, halfDp, tiltDeg, heightDp, from.lat)
+        val off = from.bearingTo(target) - headingDeg
+        // The route bar stands over the left side: a point that way stays clear of it.
+        val onLeft = (off + 540.0) % 360.0 - 180.0 < 0
+        val bar = if (onLeft) app.vela.ui.nav.NavRouteBar.leftDp.floatValue.toDouble() else 0.0
+        val halfDp = mapWidthPx / 2.0 / d - NavFraming.TURN_SIDE_MARGIN_DP - bar
+        return NavFraming.withSide(ahead, groundM, off, halfDp, tiltDeg, heightDp, from.lat)
     }
 
     /** Reads the measured chrome and calls [update]. In landscape (the chrome is a left column) and

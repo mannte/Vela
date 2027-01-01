@@ -133,11 +133,15 @@ blue band over the lanes to be in. It is a drawing laid along the route, wider t
 across at freeway zoom. The surface is opaque and hides the map's own road, so the two never have
 to line up. The route and your arrow run down the lane to be in: of the blue lanes, the one on the
 side of the turn after this one when that follows soon, else the rightmost (the leftmost where
-traffic drives on the left). Each lane keeps its place from where it begins to where it ends. An
+traffic drives on the left). Each lane keeps its place from where it begins to where it ends. Before a
+real left or right turn the map draws no lanes and the card's arrows say it: the map data has no
+lanes for a whole crossing, and one arm of it alone reads wrong. An
 exit lane opens at the outer edge, runs along beside the road and bends away at its exit, with a
 thick block marking between it and your lanes. Where a second exit lane is added, the first keeps
 to the outside and the new one opens between it and the road. A slip road comes in the same way. At the split
-the blue goes on along your route and the other lanes follow their own road, fading out. The camera tilts to 60 degrees while it shows. Far off it stands back,
+the blue goes on along your route and the other lanes follow their own road, fading out. A second split
+close after the first is in the same drawing, and after a split the lanes stay on the map for 150 m
+more, until the roads have parted on the ground too. The camera tilts to 60 degrees while it shows. Far off it stands back,
 so the split comes into view under the card at about 640 m, and it moves closer from there to the
 last 300 m. The car's card shows the junction's lanes, and the car's map the same band.
 

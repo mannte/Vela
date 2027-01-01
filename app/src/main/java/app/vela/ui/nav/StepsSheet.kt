@@ -651,7 +651,7 @@ fun StepRow(
                             // dedupe rules as the banner: no line that just repeats another.
                             if (m.type == ManeuverType.ARRIVE) {
                                 val name = destName?.trim().orEmpty()
-                                val addr = destAddress?.trim()?.takeIf { it.isNotEmpty() && !it.equals(name, ignoreCase = true) }
+                                val addr = app.vela.core.nav.PlaceLines.addressUnder(name, destAddress)
                                 if (name.isNotEmpty() && !m.instruction.contains(name, ignoreCase = true)) {
                                     Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = ink)
                                 }

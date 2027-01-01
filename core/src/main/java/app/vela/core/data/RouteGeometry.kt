@@ -1059,7 +1059,7 @@ object RouteGeometry {
 
     /**
      * Fold a MERGE onto the road the driver is already on into the PRECEDING maneuver (silent, its
-     * length added so the steps still tile the line). "Already on" = the road or ref the earlier
+     * length added so the steps still tile the line, its road a rename there). "Already on" = the road or ref the earlier
      * steps entered (renames included) is the merge's, or the step before pointed TOWARD it and has
      * run more than [EXIT_COMPLEX_GAP_M] since: you have been on that road a while. A router reads
      * a lane joining the freeway (an express-lane exit) as a merge onto the freeway; 12 km after
@@ -1078,13 +1078,18 @@ object RouteGeometry {
                         ?.let { dest -> val d = roadKey(dest).orEmpty(); targets.any { d.startsWith(it) } } == true)
                 )
             if (sameRoad && prev != null) {
+                // The road it merges onto is the one driven from there: without its name the ramp's
+                // number stayed on the road label for the rest of the leg.
+                val (road, ref) = prev.roadAt(prev.distanceMeters)
+                val here = if (road == null && ref == null || setOfNotNull(roadKey(ref), roadKey(road)).any { it in targets }) emptyList()
+                else listOf(app.vela.core.model.RoadRename(prev.distanceMeters, m.road, m.ref, m.refHeading))
                 out[out.lastIndex] = prev.copy(
                     distanceMeters = prev.distanceMeters + m.distanceMeters,
                     durationSeconds = prev.durationSeconds + m.durationSeconds,
                     road = prev.road ?: m.road,
                     ref = prev.ref ?: m.ref,
                     refHeading = if (prev.ref != null) prev.refHeading else m.refHeading,
-                    renames = prev.renames + m.renames.map { it.copy(atMeters = it.atMeters + prev.distanceMeters) },
+                    renames = prev.renames + here + m.renames.map { it.copy(atMeters = it.atMeters + prev.distanceMeters) },
                 )
                 onRoads = onRoads + targets
                 continue

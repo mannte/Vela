@@ -165,17 +165,20 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     // The band is worked out again every BAND_EVERY_M of travel, at a new step and when the profile
     // arrives: a source update re-lays the layer, so never per fix.
     val bucket = (state.nav.traveledM / LaneGuide.BAND_EVERY_M).toInt()
-    val band = androidx.compose.runtime.remember(route, next, bucket, profile, advice != null, plan) {
+    // Just past a junction its lanes stay until they have parted on the ground too.
+    val passing = advice == null && profile != null &&
+        app.vela.core.nav.LaneBand.passing(steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, profile, dials)
+    val band = androidx.compose.runtime.remember(route, next, bucket, profile, advice != null, passing, plan) {
         plan?.let {
             app.vela.core.nav.LaneAlternative.draw(
                 it, route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
             )
-        } ?: if (advice == null) null
+        } ?: if (advice == null && !passing) null
         else app.vela.core.nav.LaneBand.draw(
             route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
         )
     }
-    androidx.compose.runtime.SideEffect { LaneGuide.setBand(band, app.vela.core.nav.LaneAhead.zoomStep(state.nav.distanceToNextManeuver, dials)) }
+    androidx.compose.runtime.SideEffect { LaneGuide.setBand(band, if (passing) 0.0 else app.vela.core.nav.LaneAhead.zoomStep(state.nav.distanceToNextManeuver, dials)) }
     return LaneCard(advice, held)
 }
 
