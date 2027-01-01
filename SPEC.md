@@ -4884,7 +4884,9 @@ leaves visible. At the default display and font size the frame is unchanged.
 
 Within `arriveFrameM` (700 m) of the destination, with the arrival next, the camera frames the
 destination by the rules below with the setting off too (`NavTurnTarget.framesArrival`), on the phone
-and in the car: at street speed the speed's zoom shows too little road to see it coming. A point to
+and in the car: at street speed the speed's zoom shows too little road to see it coming. It does so
+only while the destination lies within 45 degrees of the way the view faces: in the last turn it is
+still off to the side, and fitting it in the screen's width zoomed out over the town. A point to
 the left is also framed clear of the phone's route bar.
 
 Zoom to the next turn (`ZoomToTurn`, Settings > Navigation, off by default; issue #781):

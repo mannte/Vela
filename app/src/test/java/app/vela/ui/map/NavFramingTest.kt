@@ -185,6 +185,16 @@ class NavFramingTest {
         return f
     }
 
+    @Test fun `the destination is framed once it lies ahead, never off to the side`() {
+        assertTrue(NavTurnTarget.framesArrival(true, 300.0, 20.0))
+        assertTrue(NavTurnTarget.framesArrival(true, 300.0, 340.0))
+        assertTrue(!NavTurnTarget.framesArrival(true, 300.0, 90.0))
+        assertTrue(!NavTurnTarget.framesArrival(true, 300.0, -100.0))
+        assertTrue(NavTurnTarget.framesArrival(true, 300.0, Double.NaN)) // North up: any way.
+        assertTrue(!NavTurnTarget.framesArrival(true, 900.0, 0.0))
+        assertTrue(!NavTurnTarget.framesArrival(false, 300.0, 0.0))
+    }
+
     @Test fun `the slide is solved again only for a new turn, a bearing past the dead band or new room`() {
         val f = northUpFramer()
         val dpx = d0.toFloat()

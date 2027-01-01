@@ -1579,7 +1579,7 @@ class CarMapRenderer internal constructor(
             turnArrives = app.vela.ui.map.NavTurnTarget.arrivesAt(st.route, st.nav.stepIndex)
         }
         val target = turnPoint ?: run { turnYaw = 0.0; return speed }
-        if (!app.vela.ui.ZoomToTurn.on.value && !app.vela.ui.map.NavTurnTarget.framesArrival(turnArrives, from.distanceTo(target))) { turnYaw = 0.0; return speed }
+        if (!app.vela.ui.ZoomToTurn.on.value && !app.vela.ui.map.NavTurnTarget.framesArrival(turnArrives, from.distanceTo(target), from.bearingTo(target) - heading)) { turnYaw = 0.0; return speed }
         val area = framingArea()
         val row = puckRowY(area)
         val upPx = row - area.top - TURN_MARGIN_PX

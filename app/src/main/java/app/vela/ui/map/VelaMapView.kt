@@ -4084,7 +4084,7 @@ fun VelaMapView(
                     // (#1138) the zoom keeps the maneuver inside the flat map around the arrow,
                     // whichever way it lies (NavFraming.northUpZoom), and the bearing stays 0.
                     val turnToward = app.vela.ui.ZoomToTurn.turn.value
-                    val turnZoomRaw = if ((app.vela.ui.ZoomToTurn.on.value || NavTurnTarget.framesArrival(pt)) && navUserZoom[0].isNaN())
+                    val turnZoomRaw = if ((app.vela.ui.ZoomToTurn.on.value || NavTurnTarget.framesArrival(pt, if (navNorthUpHolder.value) Double.NaN else navPuck.displayBearing.toDouble())) && navUserZoom[0].isNaN())
                         navPuck.framer.turnZoom(context, cam.width.toInt(), cam.height.toInt(), pt, tiltForTurn, if (turnToward) Double.NaN else navPuck.displayBearing.toDouble(), navNorthUpHolder.value) else Double.NaN
                     val tgtZoom = if (!navUserZoom[0].isNaN()) navUserZoom[0] else NavFraming.withTurn(speedZoom, turnZoomRaw, NavFraming.turnFloor())
                     val navYaw = if (!turnToward) 0.0 else NavTurnTarget.point?.let { t -> NavFraming.turnYaw(navPuck.displayBearing.toDouble(), bearingDeg(pt, t).toDouble(), speedZoom, turnZoomRaw) } ?: 0.0
@@ -6276,7 +6276,7 @@ fun VelaMapView(
                         // zoom in while the car is off the line and back out when it is on the new one.
                         val zoom = when {
                             !navUserZoom[0].isNaN() -> navUserZoom[0]
-                            app.vela.ui.ZoomToTurn.on.value || NavTurnTarget.framesArrival(loc) ->
+                            app.vela.ui.ZoomToTurn.on.value || NavTurnTarget.framesArrival(loc, if (navNorthUpOn) Double.NaN else brg.toDouble()) ->
                                 NavFraming.withTurn(speedZoom, navPuck.framer.turnZoom(context, map.width.toInt(), map.height.toInt(), loc, if (navTiltCeiling[0].isNaN()) 55.0 else minOf(55.0, navTiltCeiling[0]), if (app.vela.ui.ZoomToTurn.turn.value) Double.NaN else brg.toDouble(), navNorthUpOn), NavFraming.turnFloor())
                             else -> speedZoom
                         }

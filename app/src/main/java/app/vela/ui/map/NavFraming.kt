@@ -516,14 +516,18 @@ internal object NavTurnTarget {
 
     /** Whether the camera frames the destination [groundM] meters off, with "Zoom to the next turn"
      *  off too: the speed's zoom at street speed shows too little road to see it coming (dial
-     *  `arriveFrameM`, 0 for never). */
-    fun framesArrival(arrives: Boolean, groundM: Double): Boolean =
-        arrives && groundM <= app.vela.ui.AppTune.value("arriveFrameM", ARRIVE_FRAME_M).coerceIn(0.0, 3000.0)
+     *  `arriveFrameM`, 0 for never). Only while it lies within [ARRIVE_OFF_DEG] of the way the view
+     *  faces ([offDeg], NaN for a view that faces north): off to the side, as in the last turn,
+     *  fitting it in the width of the screen would zoom out over the whole town. */
+    fun framesArrival(arrives: Boolean, groundM: Double, offDeg: Double): Boolean =
+        arrives && !(kotlin.math.abs((offDeg + 540.0) % 360.0 - 180.0) > ARRIVE_OFF_DEG) && groundM <= app.vela.ui.AppTune.value("arriveFrameM", ARRIVE_FRAME_M).coerceIn(0.0, 3000.0)
 
-    /** [framesArrival] for the phone's own target, from [from]. */
-    fun framesArrival(from: app.vela.core.model.LatLng): Boolean = point?.let { framesArrival(arrives, from.distanceTo(it)) } == true
+    /** [framesArrival] for the phone's own target, from [from] in a view facing [headingDeg]. */
+    fun framesArrival(from: app.vela.core.model.LatLng, headingDeg: Double): Boolean =
+        point?.let { framesArrival(arrives, from.distanceTo(it), from.bearingTo(it) - headingDeg) } == true
 
     const val ARRIVE_FRAME_M = 700.0
+    const val ARRIVE_OFF_DEG = 45.0
 
     /** The point a drive on [route] at [stepIndex] frames, null with none; the car reads it too. */
     fun pointFor(route: app.vela.core.model.Route?, stepIndex: Int): app.vela.core.model.LatLng? = route?.let { r ->
