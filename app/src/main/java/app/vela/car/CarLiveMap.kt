@@ -734,6 +734,8 @@ internal class CarLiveLayers(private val style: Style, private val r: CarMapRend
     /** The ground the map shows (south, west, north, east), read at most once a frame while a copy waits. */
     var view: () -> DoubleArray? = { null }
     private var arrowList: List<TurnArrowGeometry.Arrow>? = null
+    private var band: app.vela.core.nav.LaneBand.Drawing? = null
+    private var bandDark = false
     private var corridorKey: List<Any?>? = null
     // With no route, the plate cameras in view as put up last ([plates]).
     private var platesShown: List<LatLng>? = null
@@ -879,6 +881,7 @@ internal class CarLiveLayers(private val style: Style, private val r: CarMapRend
             // The destination source is shared: everything goes up again for the new mode.
             route = null; preview = null; others = null; arrowList = null; corridorKey = null; paused = null; trail = null
             platesShown = null
+            if (band != null) { band = null; app.vela.ui.map.LaneBandLayer.clear(style) }
             pieceStart = Double.NaN
             changed = true
         }
@@ -988,6 +991,15 @@ internal class CarLiveLayers(private val style: Style, private val r: CarMapRend
             c.texel = tx
             val steps = CarLiveMath.pieceSteps(f, sc.trail, sc.paused, copyRuns[s], c.start, len)
             layer(PIECE_LAYERS[s])?.setProperties(PropertyFactory.lineGradient(gradient(steps)))
+            changed = true
+        }
+        // The lane band near a lane decision (SPEC 10.2, Lanes ahead), over the line and the arrows.
+        val lanes = r.laneBand.drawing
+        val dark = r.isNight()
+        if (lanes !== band || (lanes != null && dark != bandDark)) {
+            if (dark != bandDark) app.vela.ui.map.LaneBandLayer.clear(style)
+            band = lanes; bandDark = dark
+            runCatching { app.vela.ui.map.LaneBandLayer.apply(style, lanes, dark) }.onFailure { Log.w("VelaLanes", "car band: not drawn", it) }
             changed = true
         }
         val arrows = r.currentArrows(r.navState())

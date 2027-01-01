@@ -137,6 +137,14 @@ object LaneAhead {
         ManeuverType.FORK_RIGHT, ManeuverType.KEEP_RIGHT,
     )
 
+    /**
+     * Whether step [m], [atM] meters along the route, is a freeway junction: a ramp, a fork, a keep
+     * or a merge, on a fast road ([LaneProfile.Road]). A street that forks at 50 km/h has the same
+     * steps and is a city junction. Where the map does not say what road it is, the step decides.
+     */
+    internal fun freewayJunction(m: Maneuver, profile: LaneProfile?, atM: Double?): Boolean =
+        m.type in FREEWAY_TYPES && (atM?.let { profile?.roadBefore(it) } != LaneProfile.Road.OTHER)
+
     /** Whether [lanes] say anything: two or more, at least one usable and at least one not. */
     fun decides(lanes: List<Lane>): Boolean = lanes.size >= 2 && lanes.any { it.valid } && lanes.any { !it.valid }
 
@@ -159,7 +167,7 @@ object LaneAhead {
         val first = steps.getOrNull(next) ?: return null
         if (!decides(first.lanes)) return null
         val v = speedMps ?: 0.0
-        val freeway = first.type in FREEWAY_TYPES || v >= FAST_MPS
+        val freeway = v >= FAST_MPS || freewayJunction(first, profile, carM?.plus(toNextM))
         val showM = if (freeway) maxOf(dials.freewayM, v * dials.freewayS) else dials.cityM
         if (toNextM > showM) return null
         if (profile == null || carM == null) return null
@@ -188,7 +196,7 @@ object LaneAhead {
         val use = now.states.indices.filter { now.states[it] == State.USE }.ifEmpty { return null }
         // A single junction whose lanes look the same as the road now needs no preview.
         val shown = if (stages.size == 1 && stages[0].row.arrows == now.arrows) emptyList() else stages
-        return Advice(now, okUntil, shown, use.first()..use.last(), arrowLane(steps, next, use, stretch.leftSide, dials), freeway, junctionRow(first.lanes))
+        return Advice(now, okUntil, shown, use.first()..use.last(), arrowLane(steps, next, use, stretch.leftSide, dials) { m, gap -> freewayJunction(m, profile, carM + toNextM + gap) }, freeway, junctionRow(first.lanes))
     }
 
     /**
@@ -197,14 +205,16 @@ object LaneAhead {
      * does for both. With none coming up, the slow lane: the rightmost, or the leftmost where
      * traffic drives on the left ([leftSide]).
      */
-    internal fun arrowLane(steps: List<Maneuver>, next: Int, use: List<Int>, leftSide: Boolean, dials: Dials): Int {
+    internal fun arrowLane(steps: List<Maneuver>, next: Int, use: List<Int>, leftSide: Boolean, dials: Dials,
+        freeway: (Maneuver, Double) -> Boolean = { m, _ -> m.type in FREEWAY_TYPES },
+    ): Int {
         var gap = 0.0
         for (i in next until steps.lastIndex) {
             gap += steps[i].distanceMeters
             val m = steps[i + 1]
             if (gap > dials.freewayM) break
             val left = sideOf(m) ?: continue // straight on: look past it
-            val soon = if (m.type in FREEWAY_TYPES) dials.freewayM else dials.chainM
+            val soon = if (freeway(m, gap)) dials.freewayM else dials.chainM
             if (gap > soon) break
             return if (left) use.first() else use.last()
         }
@@ -230,18 +240,51 @@ object LaneAhead {
         }
     }
 
+    /** How many lanes of [lanes] from the left and from the right edge are for turning that way
+     *  only, null when there is none between them. */
+    internal fun turnLanes(lanes: List<Lane>): Pair<Int, Int>? {
+        fun only(l: List<Lane>, side: String) = l.takeWhile { a -> a.indications.isNotEmpty() && a.indications.all { side in it } }.size
+        val l = only(lanes, "left")
+        val r = only(lanes.asReversed(), "right")
+        return if (l + r < lanes.size) l to r else null
+    }
+
+    /** Whether the lanes a junction adds to its road open on the left: the side its turn lanes are
+     *  on. Null when it has them on both sides or on neither. */
+    internal fun opensLeft(lanes: List<Lane>): Boolean? =
+        turnLanes(lanes)?.let { (l, r) -> if (l > 0 && r == 0) true else if (r > 0 && l == 0) false else null }
+
+    /**
+     * How many of the junction's lanes [target] lie left of a road of [count] lanes that leads to
+     * it. The lanes a junction adds are its turn lanes, whichever way the route goes: on
+     * "straight, straight, right, right" a road of two lanes leads to the two straight ones, for a
+     * step to the left as well. Where the markings do not tell, lanes are added on the side the
+     * step leaves by ([left]).
+     */
+    private fun shift(target: List<Lane>, count: Int, left: Boolean?): Int {
+        val more = target.size - count
+        val onLeft = if (more <= 0) null else turnLanes(target)?.let { (l, r) ->
+            when {
+                l + r == 0 -> null
+                l == 0 -> 0
+                r == 0 -> more
+                l + r == more -> l
+                else -> null
+            }
+        }
+        return onLeft ?: if (left == true) more else 0
+    }
+
     /**
      * The states of the [arrows] lanes under the car, [toM] before a junction whose lanes are
-     * [target]. The two rows are lined up on the side away from the turn ([left]): lanes are
-     * added and dropped at the side a junction leaves by. A lane lined up with a usable lane is
+     * [target]. The two rows are lined up on the side where no lanes are added ([shift]). A lane lined up with a usable lane is
      * [State.USE]. When none is (the usable lanes begin later), the lane at the turn's side is,
      * the one the new lane opens from. Neighbors one change away are [State.OK] while more than
      * [okMin] remains.
      */
     internal fun statesFor(arrows: List<List<String>>, target: List<Lane>, left: Boolean?, toM: Double, okMin: Double): Row {
         val c = arrows.size
-        val n = target.size
-        val shift = if (left == true) n - c else 0
+        val shift = shift(target, c, left)
         val use = BooleanArray(c) { j -> target.getOrNull(j + shift)?.valid == true }
         if (use.none { it } && c > 0) {
             val edge = when (left) {
@@ -265,9 +308,30 @@ object LaneAhead {
 /**
  * The lanes of the road along a route, by meters from the route's start (step 0): each [Stretch]
  * a run with one lane count, and the `turn:lanes` markings when the map has them for that run.
- * [sideRoads]: the one-way roads that leave it or join it on the way, in order.
+ * [sideRoads]: the one-way roads that leave it or join it on the way, in order. [roads]: what
+ * kind of road it is, by stretch, with gaps where the map did not say.
  */
-class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList()) {
+class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList(), val roads: List<RoadStretch> = emptyList()) {
+    /** A motorway, or a trunk road as fast as one; another fast road; any other. */
+    enum class Road { MOTORWAY, FAST, OTHER }
+
+    /** [kmh]: its posted limit, null when the map gives none. */
+    data class RoadStretch(val fromM: Double, val toM: Double, val road: Road, val kmh: Double? = null)
+
+    /** The road the route is on at [m], null when it is not known. */
+    fun roadAt(m: Double): RoadStretch? = roads.firstOrNull { m >= it.fromM && m < it.toM }
+
+    /** The road just before a junction at [m], null when it is not known. The last meters can
+     *  already read as the road taken. */
+    fun roadBefore(m: Double): Road? = roadAt(m - AT_JUNCTION_M)?.road
+
+    /** The part of the road from [fromM] to [toM] that is motorway, 0 to 1; null with none of it known. */
+    fun motorwayShare(fromM: Double, toM: Double): Double? {
+        fun over(r: RoadStretch) = (minOf(r.toM, toM) - maxOf(r.fromM, fromM)).coerceAtLeast(0.0)
+        if (toM <= fromM || roads.sumOf(::over) <= 0.0) return null
+        return roads.filter { it.road == Road.MOTORWAY }.sumOf(::over) / (toM - fromM)
+    }
+
     /**
      * A one-way road that leaves the route [atM] meters along it, or [joins] it there, on the
      * [right] or the left. [line] runs from the route outward, so a joining road's is against its

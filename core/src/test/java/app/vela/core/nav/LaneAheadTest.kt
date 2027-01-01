@@ -189,4 +189,70 @@ class LaneAheadTest {
         // Dials the wrong way around step over at one distance, with no division by zero.
         assertEquals(0.5, LaneAhead.zoomStep(300.0, d.copy(bandOutM = 300.0)), 1e-9)
     }
+
+    // A street junction: two lanes go on, to a fork the route takes on the left, and two turn right.
+    private val onAndRight = listOf(lane("straight", valid = true), lane("straight", valid = true), lane("right"), lane("right"))
+
+    @Test fun turnLanesAreTheOnesAJunctionAddsWhicheverWayTheRouteGoes() {
+        val a = advise(listOf(step(ManeuverType.KEEP_LEFT, onAndRight)), 250.0, 12.0, road(2))!!
+        assertEquals(listOf(USE, USE), a.now.states)
+        assertEquals(0..1, a.band)
+        // Turn lanes on both sides, one each: the road's two lanes are the ones between them.
+        val both = listOf(lane("left"), lane("straight", valid = true), lane("straight", valid = true), lane("right"))
+        assertEquals(0..1, advise(listOf(step(ManeuverType.KEEP_LEFT, both)), 250.0, 12.0, road(2))!!.band)
+    }
+
+    @Test fun turnLanesOfACrossingOnTheWayAreNotForTheFork() {
+        fun t(s: String) = LaneProfiles.turns(s)
+        val p = LaneProfile(listOf(
+            LaneProfile.Stretch(0.0, 1100.0, 4, t("left|through|through|right")),
+            LaneProfile.Stretch(1100.0, 1200.0, 2, null),
+            LaneProfile.Stretch(1200.0, 1300.0, 4, t("through|through|right|right")),
+        ))
+        val a = advise(listOf(step(ManeuverType.KEEP_LEFT, onAndRight)), 290.0, 12.0, p)!!
+        assertEquals(listOf(AWAY, USE, USE, AWAY), a.now.states)
+    }
+
+    @Test fun aForkInAStreetIsACityJunction() {
+        val s = listOf(step(ManeuverType.KEEP_LEFT, onAndRight))
+        fun p(road: LaneProfile.Road?) = LaneProfile(road(2).stretches, roads = listOfNotNull(road?.let { LaneProfile.RoadStretch(0.0, 9000.0, it) }))
+        assertNull(advise(s, 1200.0, 13.0, p(LaneProfile.Road.OTHER)))
+        assertTrue(advise(s, 290.0, 13.0, p(LaneProfile.Road.OTHER)) != null)
+        assertTrue(advise(s, 1200.0, 13.0, p(LaneProfile.Road.MOTORWAY)) != null)
+        // Not known: the kind of step decides.
+        assertTrue(advise(s, 1200.0, 13.0, p(null)) != null)
+    }
+
+    @Test fun aRoadsKindComesFromItsClassAndItsLimit() {
+        assertEquals(LaneProfile.Road.MOTORWAY, LaneProfiles.road("motorway_link", null))
+        assertEquals(LaneProfile.Road.MOTORWAY, LaneProfiles.road("trunk", 100.0))
+        assertEquals(LaneProfile.Road.FAST, LaneProfiles.road("primary", 80.0))
+        assertEquals(LaneProfile.Road.OTHER, LaneProfiles.road("trunk", 50.0))
+        assertEquals(LaneProfile.Road.OTHER, LaneProfiles.road("primary", null))
+    }
+
+    @Test fun aStreetOverATunnelIsNeverTheRouteHoweverNearItLies() {
+        // Ten samples. Road 0 is the tunnel's, 5 m off the line as it is drawn; road 1 is the street
+        // above, on the line from the third to the eighth, and connects to nothing.
+        val off = (0 until 10).map { if (it in 2..7) listOf(5.0, 0.5) else listOf(5.0) }
+        assertEquals(List(10) { 0 }, LaneProfiles.match(off) { _, a, b -> a == b })
+        // A street that does connect is taken where it is the nearer one.
+        assertEquals(listOf(0, 0, 1, 1, 1, 1, 1, 1, 0, 0), LaneProfiles.match(off) { _, _, _ -> true })
+    }
+
+    @Test fun aGapInTheMapDoesNotStopTheMatch() {
+        val off = listOf(listOf(1.0), emptyList(), listOf(8.0, 1.0))
+        assertEquals(listOf(0, -1, 1), LaneProfiles.match(off) { _, a, b -> a == b })
+        assertEquals(emptyList<Int>(), LaneProfiles.match(emptyList()) { _, _, _ -> true })
+    }
+
+    @Test fun aRoadsLimitComesWithItsStretch() {
+        val smp = (0 until 4).map { LaneProfiles.Sample(it * 30.0, at, 0.0) }
+        fun r(kmh: Double?) = LaneProfiles.Read(2, null, road = LaneProfile.Road.MOTORWAY, kmh = kmh)
+        val p = LaneProfiles.build(smp, listOf(r(100.0), r(100.0), r(80.0), r(null)))!!
+        assertEquals(100.0, p.roadAt(30.0)!!.kmh!!, 0.1)
+        assertEquals(80.0, p.roadAt(60.0)!!.kmh!!, 0.1)
+        assertNull(p.roadAt(90.0)!!.kmh)
+        assertNull(p.roadAt(5000.0))
+    }
 }

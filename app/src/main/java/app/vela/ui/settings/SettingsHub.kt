@@ -85,6 +85,8 @@ internal fun SettingsHub(
             SettingsSection.MAP to stringResource(R.string.settings_map),
             SettingsSection.PLACES to stringResource(R.string.settings_places),
             SettingsSection.NAVIGATION to stringResource(R.string.settings_navigation),
+            SettingsSection.ROUTE_BAR to stringResource(R.string.settings_route_bar),
+            SettingsSection.MY_CAR to stringResource(R.string.settings_my_car),
             SettingsSection.VOICE to stringResource(R.string.settings_voice),
             SettingsSection.ANDROID_AUTO to stringResource(R.string.settings_android_auto),
             SettingsSection.SEARCH to stringResource(R.string.settings_search),
@@ -167,6 +169,13 @@ internal fun SettingsHub(
             subtitle = stringResource(R.string.settings_hub_navigation_sub),
             modifier = rowModifier(SettingsSection.NAVIGATION, first = false),
             onClick = { onOpen(SettingsSection.NAVIGATION, null) },
+        )
+        HubRow(
+            icon = SymOutlined.LocalGasStation,
+            title = stringResource(R.string.settings_my_car),
+            subtitle = stringResource(R.string.settings_hub_my_car_sub),
+            modifier = rowModifier(SettingsSection.MY_CAR, first = false),
+            onClick = { onOpen(SettingsSection.MY_CAR, null) },
         )
         HubRow(
             icon = SymOutlined.VolumeUp,
@@ -392,6 +401,11 @@ private val SEARCH_INDEX: List<Pair<Int, SettingsSection>> = listOf(
     R.string.settings_load_photos to SettingsSection.PLACES,
     R.string.settings_hide_adult to SettingsSection.PLACES,
     R.string.settings_hide_external_links to SettingsSection.PLACES,
+    // My car. Its chips depend on the kind of car picked, so only what always shows is listed.
+    R.string.settings_my_car to SettingsSection.MY_CAR,
+    R.string.car_kind_fuel to SettingsSection.MY_CAR,
+    R.string.car_kind_hybrid to SettingsSection.MY_CAR,
+    R.string.car_kind_electric to SettingsSection.MY_CAR,
     // Navigation
     R.string.settings_keep_screen_on to SettingsSection.NAVIGATION,
     R.string.settings_lock_screen_nav to SettingsSection.NAVIGATION,
@@ -401,8 +415,16 @@ private val SEARCH_INDEX: List<Pair<Int, SettingsSection>> = listOf(
     R.string.settings_toll_warning to SettingsSection.NAVIGATION,
     R.string.settings_turn_arrows to SettingsSection.NAVIGATION,
     R.string.settings_turn_instruction_text to SettingsSection.NAVIGATION,
-    R.string.settings_route_bar to SettingsSection.NAVIGATION,
-    R.string.settings_route_bar_hide_empty to SettingsSection.NAVIGATION,
+    R.string.settings_route_bar_show to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_hide_empty to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_stops to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_rest to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_jams to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_cameras to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_limits to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_lights to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_crossings to SettingsSection.ROUTE_BAR,
+    R.string.settings_route_bar_humps to SettingsSection.ROUTE_BAR,
     R.string.settings_route_trail to SettingsSection.NAVIGATION,
     R.string.settings_route_line_width to SettingsSection.NAVIGATION,
     R.string.settings_turn_declutter to SettingsSection.PERFORMANCE,

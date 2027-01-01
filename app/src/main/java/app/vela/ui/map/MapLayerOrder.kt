@@ -378,7 +378,7 @@ object MapLayerOrder {
 
     /** What the lane band covers: the route line and its turn arrows (heads are symbols). */
     private fun underLaneBand(l: LayerInfo) =
-        (l.id.startsWith("vela-route") && !l.symbol) || l.id.startsWith("vela-turn-arrows")
+        (l.id.startsWith("vela-route") && !l.symbol) || l.id.startsWith("vela-turn-arrows") || l.id in CAR_ROUTE || l.id in CAR_ARROWS
 
     /** A faster route's line: right under the route's own, which it leaves. */
     fun fasterLine(stack: LayerStack): Slot =

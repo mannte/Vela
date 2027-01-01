@@ -102,6 +102,27 @@ class CarFramingTest {
         assertEquals(null, CarFraming.routeBarBounds(200f, 250f, 0.65f))
     }
 
+    @Test fun `the bar is on the right except in the narrow part of a split screen`() {
+        // Android Auto on a 1190 by 700 surface at 160 dpi: wide part, narrow part, full screen.
+        assertTrue(CarFraming.barOnRight(414f, 700f, 700f, 1f))
+        assertEquals(false, CarFraming.barOnRight(386f, 624f, 700f, 1f))
+        assertTrue(CarFraming.barOnRight(658f, 700f, 700f, 1f))
+        // A tall screen with the trip card under a wide map.
+        assertTrue(CarFraming.barOnRight(700f, 1_000f, 1_200f, 1f))
+    }
+
+    @Test fun `a tap pages the bar on to the destination and then back to the car`() {
+        assertEquals(4_000.0, CarFraming.barFurther(0.0, 5_000.0, 7_000.0), 1e-9)
+        assertEquals(7_000.0, CarFraming.barFurther(4_000.0, 5_000.0, 7_000.0), 1e-9)
+        assertEquals(0.0, CarFraming.barFurther(7_000.0, 5_000.0, 7_000.0), 1e-9)
+        assertEquals(0.0, CarFraming.barFurther(0.0, 5_000.0, 0.0), 1e-9)
+    }
+
+    @Test fun `the camera never goes so far out that the lanes fade`() {
+        assertEquals(CarFraming.BAND_ZOOM_MIN, CarFraming.bandZoom(CarFraming.navZoom(110.0), -0.45), 1e-9)
+        assertEquals(17.3, CarFraming.bandZoom(16.8, 0.5), 1e-9)
+    }
+
     @Test fun `bridge corridor lists match active route and reject stale reroute lists`() {
         val routeA = listOf(LatLng(38.5449, -121.7405), LatLng(38.5600, -121.7000))
         val routeB = listOf(LatLng(38.5449, -121.7405), LatLng(38.5816, -121.4944))

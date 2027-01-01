@@ -297,11 +297,16 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   only for now.
 - "Road ahead bar" (off by default) is a strip on the left (on the right with the phone on its side) with the traffic, lights, stop signs,
   crossings, cameras and fuel stations still ahead. Drag it to look further along the route. Tap a
-  fuel station to see the minutes it adds and its price, where one is known, and to add it as a stop.
+  place to stop to see the minutes it adds and its price, where one is known, and to add it as a stop.
+  It shows gas stations or chargers by the car you drive, leaves out stations known not to sell your
+  fuel, and shows rest stops. Settings > Navigation > Road ahead bar picks what is on it.
   A jam shows the minutes it costs, when Google names it. Once on, it stays up for the whole drive; "Hide when nothing is ahead"
-  hides it while the next 5 km have none of them. "Road ahead bar on the car screen" (off by
-  default, under Settings > Android Auto) shows it on the car screen too, beside the car's cards,
-  whatever the phone's switch says.
+  hides it while it has none of them. It shows the next 5 km in town and 30 km on a highway, with the
+  distance to the next place to stop beside the arrow. "Road ahead bar on the car screen" (off by
+  default, under Settings > Android Auto) shows it on the car screen too, on the right,
+  whatever the phone's switch says. There a tap on a place to stop opens it, a tap elsewhere on the bar
+  looks further ahead, and a car without a touchscreen has a button that lists the next stops.
+- The blue band over the lanes to be in also shows on the car screen's map.
 - Arrows on the route through the turns ahead while you drive, the way Google draws them, on the
   phone and the car screen; off under Navigation. They curve through a corner, and on the phone
   the part you have driven over disappears under the car. On a trip with stops they show the turns
@@ -507,6 +512,8 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
 ## Privacy controls
 
 - No account, no ads, no analytics and no Vela server.
+- The first run asks what you drive: gas or diesel, plug-in hybrid, electric or no car, with the
+  fuel or the plugs. It stays on the phone, can be skipped, and is under Settings > My car later.
 - The first run asks whether to use Google, and can open the list of what Google is used for.
   The same page asks whether to route around plate cameras and warn near them, and shows the
   badge the map uses for them; the camera settings show their badges too.

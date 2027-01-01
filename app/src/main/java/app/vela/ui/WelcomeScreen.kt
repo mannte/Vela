@@ -63,8 +63,8 @@ import app.vela.R
 import app.vela.ui.rememberDpadFirstDevice
 import app.vela.ui.dpadHighlight
 
-/** First run: what Vela is, then the one choice that decides what leaves the phone. Nothing
- *  behind this screen is composed until both are done, so no request is made before the answer. */
+/** First run: what Vela is, what you drive, then the one choice that decides what leaves the phone. Nothing
+ *  behind this screen is composed until all are done, so no request is made before the answer. */
 @Composable
 fun WelcomeScreen(vm: app.vela.ui.map.MapViewModel, onGetStarted: () -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(0) }
@@ -89,6 +89,10 @@ fun WelcomeScreen(vm: app.vela.ui.map.MapViewModel, onGetStarted: () -> Unit) {
         0 -> WelcomeIntro(onNext = { step = 1 })
         1 -> {
             androidx.activity.compose.BackHandler { step = 0 }
+            CarChoice(onDone = { step = 2 })
+        }
+        2 -> {
+            androidx.activity.compose.BackHandler { step = 1 }
             GoogleChoice(
                 avoidCameras = avoidCameras,
                 warnCameras = warnCameras,
@@ -99,12 +103,12 @@ fun WelcomeScreen(vm: app.vela.ui.map.MapViewModel, onGetStarted: () -> Unit) {
                 onSaveTrips = { saveTrips = it },
                 onClearTrips = { clearTrips = it },
                 onContinue = ::finish,
-                onCustomize = { step = 2 },
+                onCustomize = { step = 3 },
             )
         }
         else -> {
-            androidx.activity.compose.BackHandler { step = 1 }
-            GoogleUsesPage(vm, onBack = { step = 1 }, onDone = { finish(useGoogle = true) })
+            androidx.activity.compose.BackHandler { step = 2 }
+            GoogleUsesPage(vm, onBack = { step = 2 }, onDone = { finish(useGoogle = true) })
         }
     }
 }
@@ -181,6 +185,56 @@ private fun WelcomeIntro(onNext: () -> Unit) {
             )
             Spacer(Modifier.height(40.dp))
             WelcomeButton(stringResource(R.string.welcome_get_started), onGetStarted = onNext)
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
+/**
+ * What the user drives ([CarPicker]), which decides between gas stations and chargers. Kept on the
+ * phone. Skip stores nothing, and Vela goes on as for a user who was never asked.
+ */
+@Composable
+private fun CarChoice(onDone: () -> Unit) {
+    val context = LocalContext.current
+    var line by rememberSaveable { mutableStateOf(MyCar.profile.value.encode()) }
+    val car = app.vela.core.model.CarProfile.decode(line)
+    val minH = LocalConfiguration.current.screenHeightDp.dp
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = minH)
+                .padding(horizontal = 28.dp, vertical = 20.dp),
+        ) {
+            Spacer(Modifier.height(24.dp))
+            Text(stringResource(R.string.car_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                stringResource(R.string.car_intro),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(20.dp))
+            CarPicker(car, { line = it.encode() })
+            Spacer(Modifier.height(20.dp))
+            Text(
+                stringResource(R.string.car_change_later),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(24.dp))
+            WelcomeButton(stringResource(R.string.welcome_continue), autoFocus = false) {
+                MyCar.set(context, car)
+                onDone()
+            }
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.material3.TextButton(
+                onClick = onDone,
+                modifier = Modifier.align(Alignment.CenterHorizontally).dpadHighlight(RoundedCornerShape(24.dp)),
+            ) { Text(stringResource(R.string.car_skip)) }
             Spacer(Modifier.height(8.dp))
         }
     }

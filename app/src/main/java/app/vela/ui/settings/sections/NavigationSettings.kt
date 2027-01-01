@@ -50,7 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape as DpadShape
  *  history moved to Saved places and the demo modes to Diagnostics (2026-09-17). */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-internal fun NavigationSettingsScreen(vm: MapViewModel, onBack: () -> Unit) {
+internal fun NavigationSettingsScreen(vm: MapViewModel, onBack: () -> Unit, onOpenRouteBar: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("vela_settings", android.content.Context.MODE_PRIVATE) }
     SettingsScaffold(stringResource(R.string.settings_navigation), onBack) { topRow ->
@@ -111,8 +111,6 @@ internal fun NavigationSettingsScreen(vm: MapViewModel, onBack: () -> Unit) {
             hint = stringResource(R.string.settings_toll_warning_hint),
         )
 
-        // Route bar (issue #228). Off by default: it is extra chrome on the nav screen, and the
-        // congestion color already on the route line covers some of the same ground.
         GroupDivider()
         // Arrows on the route at the turns ahead (issue #804), on by default.
         ToggleRow(
@@ -122,22 +120,9 @@ internal fun NavigationSettingsScreen(vm: MapViewModel, onBack: () -> Unit) {
             hint = stringResource(R.string.settings_turn_arrows_hint),
         )
         GroupDivider()
-        ToggleRow(
-            label = stringResource(R.string.settings_route_bar),
-            checked = app.vela.ui.RouteBarPref.on.value,
-            onCheckedChange = { vm.setRouteBar(it) },
-            hint = stringResource(R.string.settings_route_bar_hint),
-        )
-        if (app.vela.ui.RouteBarPref.on.value) {
-            // Off by default: a bar the driver turned on stays visible (issue #1058).
-            GroupDivider()
-            ToggleRow(
-                label = stringResource(R.string.settings_route_bar_hide_empty),
-                checked = app.vela.ui.RouteBarPref.hideEmpty.value,
-                onCheckedChange = { vm.setRouteBarHideEmpty(it) },
-                hint = stringResource(R.string.settings_route_bar_hide_empty_hint),
-            )
-        }
+        // Route bar (issue #228). Off by default: it is extra chrome on the nav screen, and the
+        // congestion color already on the route line covers some of the same ground.
+        RouteBarRow(onOpenRouteBar)
         GroupDivider()
         ToggleRow(
             label = stringResource(R.string.settings_nav_north_up),

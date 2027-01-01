@@ -1165,7 +1165,10 @@ the page fills it after load, and a small stub sits beside it.
 | Navigation > Show the drive on the lock screen | `LockScreenNav.on`, `nav_on_lock_screen`, true | `MainActivity` shows over the lock screen while a drive runs and is not paused (10.2, Over the lock screen) |
 | Navigation > Wake the screen before each turn | `LockScreenNav.wake`, `nav_wake_for_turns`, true | lights the screen as a turn comes near during a drive with the screen off (10.2, Wake for turns) |
 | Navigation > Turn arrows on the route | `TurnArrows.on`, `turn_arrows_on`, true | arrows on the route through the turns ahead during a drive (issue #804) |
-| Navigation > Road ahead bar | `RouteBarPref.on`, `route_bar`, false | the road-ahead strip on the phone (10.2) |
+| My car | `MyCar.profile`, `car_profile`, not said | the kind of car with its fuel or plugs (10.2); also asked on the first run |
+| Navigation > Road ahead bar > Show the road ahead bar | `RouteBarPref.on`, `route_bar`, false | the road-ahead strip on the phone (10.2) |
+| Navigation > Road ahead bar, Places to stop | `RouteBarPref.stops`, `onlyMyFuel`, `restStops` (`route_bar_stops`, `route_bar_my_fuel`, `route_bar_rest`), true | gas stations or chargers by the car, the fuel filter, rest stops (10.2) |
+| Navigation > Road ahead bar, On the road | `RouteBarPref.jams`, `cameras`, `limitDrops`, `crossings` (`route_bar_jams`, `route_bar_cameras`, `route_bar_limits`, `route_bar_crossings`), true; `lights`, `humps` (`route_bar_lights`, `route_bar_humps`), false | what the strip shows, on the phone and the car (10.2) |
 | Navigation > Route line thickness | `RouteLineWidth.size`, `route_line_width`, `normal` | Normal, Thick or Extra thick: every route width on the phone and the car times 1, 1.35 or 1.7 (6.3, Route line) |
 | Navigation > Written directions on the turn card | `TurnInstructionText.show`, `turn_instruction_text`, true | off, the turn card (`ManeuverBanner`) keeps the arrow, the distance, the shields and exit tab, and the lanes, and drops the written lines: the road or towns line with the words around it, the sign's streets, the sentence, the arrival's name and address, and the "Then" tab's text, whose arrow stays. Each arrow then carries its step's text as its content description. Rerouting, No signal and the turn ban warning still show, and the voice is unchanged |
 | Android Auto > Your speed on the car screen | `CarSpeed.on`, `car_speed_on`, false | the car's speed badge; off, the limit sign alone. Shown while Navigation > Show speed and speed limit is on |
@@ -2830,7 +2833,8 @@ its layout is in 10.2, Drive chrome). It reaches the view model through `DriveAc
 ### 4.5 Offline routing
 
 `ObfRouteEngine` runs OsmAnd's Java router and binary reader over `.obf` region files. The same
-files answer the posted speed limit (`currentRoadLimit`) and supply romanized road names
+files answer the posted speed limit (`currentRoadLimit`; on a route the limit comes with the
+route's own roads, `LaneGuide.roadUnder`, so a street over a tunnel is not read) and supply romanized road names
 (`Route.roadNamesLatin`). Profiles are `car`, `bicycle` and `pedestrian`.
 
 Data and selection:
@@ -8141,6 +8145,7 @@ white labels, set against a street-map night style on the Davis fixture at z12.5
 | Trunk and primary | `#aab9c9` | `#476789` | `#22262C` | `#ffffff` | `#6a707b` | `#a39d7c` |
 | Motorway and its links | `#8aa4c0` | `#476789` | `#22262C` | `#f9d27a` | `#9c7f4f` | `#9db1cb` |
 | Service and track | `#9bacbc` | `#2a4056` | `#111418` | `#ffffff` | `#565b64` | `#5e5f55` |
+| Tunnels (`tunnel_*`, `applyTunnels`) | the road's color halfway to land, dashed edges in the road's color | same | same | same, white roads' edges `#dadde2` | same | same |
 | Casings | land, then road edges | land, then road edges | `#000000` | motorway `#f0b85a`, trunk and primary `#dadde2`, secondary and tertiary `#e4e6ea`, others land | land | land |
 | Trails (`vela-trails`) | `#7fcdb0` | `#167055` | `#1A3A28` | `#7fcdb0` | `#167055` | `#4a9a70` |
 | Bike paths (`vela-bikeroutes`) | `#007b8b` | `#1f8f9c` | `#0D2D36` | `#007b8b` | `#1f8f9c` | `#35a7b8` |
@@ -11272,25 +11277,34 @@ starts, the step's lanes and Google's lane words stay off the card. Dial `lanesN
 turns all of it off and brings back the card's own rule for the junction's lanes.
 
 - When: `lanesNowCityM` (300 m) before a city junction; before a freeway one (a ramp, fork, keep
-  or merge, or the car at 19.4 m/s or more) `lanesNowFreewayM` (2,000 m) or `lanesNowFreewayS`
-  (60 s) of travel, whichever is further.
+  or merge on a fast road, or the car at 19.4 m/s or more) `lanesNowFreewayM` (2,000 m) or `lanesNowFreewayS`
+  (60 s) of travel, whichever is further. The road 60 m before the junction tells
+  (`LaneAhead.freewayJunction`, `LaneProfiles.road`): a motorway, a trunk road of 80 km/h or more or
+  with no limit on the map, or a primary road of 80 km/h or more is fast. A street that forks has the same steps and is a
+  city junction. With the road not known, the step alone decides.
 - `Advice.now` is the road under the car, for the map and the car's lane image: its lane count, and its `turn:lanes` arrows where the map
   has them, else every lane straight. A lane only has a turn arrow once it really turns.
 - Each lane has a state. USE (filled blue, white arrows): it lines up with a usable lane of the
-  junction. The rows line up on the side away from the turn, since lanes are added and dropped
-  at the side a junction leaves by. Lanes at an edge marked for a turn only that are gone again
+  junction. The lanes a junction adds are its turn lanes, whichever way the route goes: with lanes
+  for turning one way only at one edge, the rows line up on the other, and with them at both edges
+  and as many as were added, between them. So on "straight, straight, right, right" a road of two
+  lanes leads to the two straight ones, for a fork to the left too. Otherwise they line up on the
+  side away from the turn. Lanes at an edge marked for a turn only that are gone again
   more than 60 m before the junction belong to an earlier exit (`LaneProfile.leavingBefore`): they are AWAY and
   left out of the lining up. When no lane lines up (the exit lane has not begun), the lane
   at the turn's side is USE, the one the exit lane opens from. OK (dashed outline): one lane
   change from a USE lane, while more than `lanesOkMinFreewayM` (800 m) or `lanesOkMinCityM`
   (100 m) remain. AWAY (gray): the rest.
 - The road's lanes come from the installed region files (`RouteEngine.laneProfile`,
-  `LaneProfiles`): a road lookup every 30 m along the route's line, the nearest one-way road
-  within 12 m heading within 40 degrees of the line, its OSM `lanes` and `turn:lanes`. OsmAnd
-  keeps no per-direction lane tags, so two-way roads have none. Read once per line off the main
+  `LaneProfiles`): every 30 m along the route's line the roads within 12 m heading within 40
+  degrees of the line, and of those the chain that connects (`LaneProfiles.match`): a step to a road
+  that cannot be reached over nodes within 75 m counts as 300 m off the line. The nearest road alone
+  was the street over a tunnel, with its lanes and its limit. From a one-way road come its OSM `lanes` and `turn:lanes`, from
+  a two-way road the `:forward` or `:backward` ones for the route's way (`LaneProfiles.laneTags`): its plain
+  `lanes` counts both ways together. Read once per line off the main
   thread (`LaneGuide`): a new route object on the same line keeps the profile, and a read replaced
   by a later one never writes over it. One or two lookups in a row that find no road, between two of the same lanes,
-  are bridged. Where the map gives no lane count at the car (untagged, two-way, no covering file)
+  are bridged. Where the map gives no lane count at the car (untagged, a two-way road with one count for both ways, no covering file)
   nothing shows: no row, no drawing, and the junction's own lanes stay off the card too, since a
   guessed row can send a driver to a lane that is not there.
 - The card's row has no dashed lanes, no text and no second row: cells 36 dp wide (30 dp on a short
@@ -11313,7 +11327,9 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   over three points each way, not as a line offset, which spikes at close vertices.
 - Every lane keeps its place across the road for as long as it exists. Where the count changes,
   lanes are added or taken at one edge: the side road's side when there is one within 45 m, else
-  the next exit's (added lanes), else the side the junction leaves by. Only that edge moves, over
+  the next exit's (added lanes), else the side of the junction's turn lanes, else the side it
+  leaves by. The turn lanes of a crossing on the way come and go at their own edge, or at both. Only
+  the edge with the change moves, over
   the 80 m after the change (40 m in a city), never before it; lane lines stay whole lanes apart
   and none crosses the band. A lane more for an exit that already has a lane of its own opens
   between that lane and the road: the first exit lane keeps to the outside and moves out with the
@@ -11351,7 +11367,10 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   this tilt, but MapLibre Android 13.6.1 drops `CameraPosition.fov`: `NativeMapView.jumpTo` and
   `easeTo` do not take it.
 - Android Auto: the card's lane image is the same row (`LaneImage.buildNow`, `CarLaneCard`), a
-  lane's directions recommended when it is USE. The car map draws no band.
+  lane's directions recommended when it is USE. Both show the junction's lanes only. The car map
+  draws the same band (`CarLaneBand`, worked out by the car itself, since the phone's screen can be
+  closed), with the same tilt and zoom steps and never closer than `CarFraming.BAND_ZOOM_MIN`
+  (15.7). It follows the "Lane guidance on the car screen" switch.
 - `roadSigns` keeps the ref's label for one route unless the text's has a direction the ref's
   lacks, so the text's "I 80 E" wins over the ref's "I 80" and the shield shows its direction. A sign toward both directions of one route
   ("toward I 5 N, I 5 S") gets one shield with no direction, and the card's line drops both.
@@ -11433,7 +11452,16 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   issue #1058) it also hides, on both,
   while its window holds no congestion and no mark (`RouteBar.Model.shown`); off, the empty track
   shows, so a bar the driver turned on never looks broken. It shows the next
-  `RouteBar.WINDOW_M` (5,000 m): scaled to a long trip, nearby marks collapse into one pixel.
+  `RouteBar.WINDOW_M` (5,000 m), and on a highway `HIGHWAY_WINDOW_M` (30 km, dial `barHighwayKm`):
+  scaled to a long trip, nearby marks collapse into one pixel. A highway is more than half of the
+  next 2 km on a motorway, or on a trunk road of 90 km/h or more or with no limit on the map (`RouteBar.windowM`, from the
+  lane profile's `roads`), so an interchange does not flip the bar and it shortens a kilometer before
+  the exit. With no downloaded region there, a posted limit of 90 km/h or more stands in. Marks and
+  stops merge over distances that grow with the bar. Of cameras, crossings, bumps or limit
+  drops in a row less than a badge apart on a bar over 5 km, the first shows.
+  Beside the arrow at its foot stands how far the next place to stop is, the number over its unit
+  (`Model.nextStopM`, `distanceParts`): the first one on the bar, so a scroll past it gives the
+  one after. With none on the bar there is no number. The road on the bar begins above that row.
   Congestion is painted on the track by level; a light and a stop sign are the map's own
   bitmaps (`trafficLightBitmap`, `stopSignBitmap`) on the track, `MINI` (16 dp) tall; cameras,
   crossings and humps are `BADGE` (26 dp) discs beside it with their glyphs (issue #828). A
@@ -11447,10 +11475,32 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   stand-in: a Mumbai route lost 16 minutes with 970 m of it drawn congested. The number travels
   with the span (`TrafficSpan.delaySeconds`), and a re-check's reply replaces it.
 - A drag on the route bar scrolls it along the route, to the destination at most
-  (`RouteBar.Source.maxAheadM`). The labels at its ends say how far ahead they are, and a down
+  (`RouteBar.Source.maxAheadM`). The label at its top always says how far ahead the bar reaches: what is
+  left of the trip when that is less than the window. A down
   arrow in the car's place goes back. It goes back by itself `NavRouteBar.BACK_MS` (10 s) after the
   last touch, and waits while a station's card is open. The strip builds the scrolled view itself
   from `Model.source`, so a drag never writes the map's state.
+- What is on the bar is picked on Settings > Navigation > Road ahead bar (`RouteBarPref`, one pref
+  per switch, for the phone and the car screen): jams, cameras, limit drops and crossings start on,
+  lights with stop signs and speed bumps off (`RouteBar.Show`). A change counts from the next tick.
+- Places to stop follow the car (`MyCar`, pref `car_profile`, `CarProfile`): gas stations for gas,
+  diesel and plug-in hybrid, and for a user who never said; chargers for electric, and for a hybrid
+  whose owner asked for them, since most cannot charge fast; neither with no car. Rest stops are
+  a switch of their own, on.
+- Chargers, rest stops and the fuels a station sells come from OpenStreetMap (`OverpassRoadStops`,
+  dial `barRoadStops`), one Overpass request per 10 km stretch for only the kinds that are wanted:
+  the place packs skip places with no name and keep no fuel list. A stretch that gets no answer is
+  asked again after 90 s, three times in all. The rules are `RoadStops`:
+  - "Only my fuel" hides a gas station when the map has one within `SAME_M` (120 m) that lists its
+    fuels without the user's. One with no list stays. Octane 85 to 92 and 95 count as E10, 93, 94
+    and 97 up as E5.
+  - A charger that lists plugs needs one the car takes. "Fast" also needs `FAST_KW` (50, dial
+    `barFastKw`) on that plug, or CCS or CHAdeMO with no output listed. One that lists neither
+    shows with "All chargers" only. Private ones and bike chargers never show.
+  - At most two chargers per 500 m go to the router, the strongest first, in the room gas stations
+    and rest stops leave of its `MAX_PLACES` (`RoadStops.thin`).
+  - A rest stop (`highway=rest_area` or `services`) gives way to a gas station or charger within
+    `STOP_MERGE_M`. The router's minutes drop the one on the far carriageway.
 - Fuel stations on the route bar (`RouteBarPlaces`, `RouteBarStops`, dial `barFuel`), on the phone
   while driving: the route is read `CHUNK_M` (10 km) at a time, once the car or the scrolled bar
   gets there. They come from the downloaded place packs, the 100 nearest to the stretch's middle;
@@ -11458,11 +11508,11 @@ turns all of it off and brings back the card's own rule for the junction's lanes
   `barFuelOffM`) of the line are priced in one request to the open router (`AlongRouteDetour`) and
   stay when they add at most `MAX_DETOUR_MIN` (4 minutes, dial `barFuelDetourMin`), which drops a
   station on a motorway's far carriageway. With no answer, only stations within `UNPRICED_OFF_M`
-  (60 m) stay. Of stations within `STOP_MERGE_M` (500 m) of each other the one that adds least
+  (60 m) stay. Of stations within `STOP_MERGE_M` (500 m on a 5 km bar, 3 km on a 30 km one) of each other the one that adds least
   shows. A badge that would cover a camera or a limit sign steps up past it, by two
   badges at most; in a longer row it keeps its own place.
-- A tap on a fuel badge opens the stop card (`NavStopOffer`), whatever "Tap places while driving"
-  says: the name, how far ahead, the minutes it adds, and the price. The price is asked for that
+- A tap on a stop's badge (a blue pump, a green charger, an indigo P) opens the stop card (`NavStopOffer`), whatever "Tap places while driving"
+  says: the name, how far ahead, the minutes it adds, a charger's plugs and output, and a gas station's price. The price is asked for that
   one station then, from Google's listing within 120 m and the UK file (5.8); "Price unknown" when
   neither has one. "Add stop" adds it to the drive.
 - Search along the route is a page (`NavSearchChips`): the whole screen in portrait, the left
@@ -11680,8 +11730,8 @@ one destination per `SettingsSection`. `SettingsHub` holds the category rows and
 - Back from a spoke returns to the hub, then the map. Opening Voice from Offline replaces the
   spoke. The voice-library shortcut puts the hub under Voice. The host is composed after the map,
   so its back handling wins while Settings is open.
-- `QUICK_CHIPS` (Settings > Search > Quick search buttons) is the one page under another: it is
-  pushed on top of Search with no `popUpTo`, has no hub row, and Back returns to Search. Each
+- `QUICK_CHIPS` (Settings > Search > Quick search buttons) is a page under another: it is
+  pushed on top of Search with no `popUpTo`, has no hub row, and Back returns to Search. `ROUTE_BAR` is the same under Navigation. Each
   row is a chip in `QuickCategories.arranged()` with a switch (`QuickChipsPref.setShown`) and a
   `ReorderHandle` (`QuickCategories.move`, one row per row height dragged; focused, Up and Down
   move it and OK flips the switch). Rows are keyed on the chip so a moved row keeps focus.
@@ -12110,8 +12160,9 @@ car does not gray Vela out while in gear.
   (`CarLiveMath.pillUnderBottom`), and a drive's arrow row leaves it that room (The map, below).
   Tested against the square, the pill keeps its place while the tilt eases. Where it still does
   not fit, or the credit would push it back up onto the arrow, and it touches the drawn arrow, it
-  moves to the side of the arrow with more room. Street names can end in an ellipsis. A route number can
-  shift left of center, up to the 16 px margin, to fit whole without covering the speed corner.
+  moves to the side of the arrow with more room. A name or route number too wide
+  for the center shifts left, up to the 16 px margin, to fit whole without covering the speed corner,
+  which counts the speed badge only while it is on. A street name still too long ends in an ellipsis.
   At either position the pill can close the gap between a known route prefix and its number,
   then show one complete sign from a list of known signs. A signed direction stays separate
   from a letter in the number (`I-35 W`, `I-35W`). A ref that still does not fit is left out.
@@ -12642,20 +12693,36 @@ The map:
   list and the route preview while the car moves. Search and Saved are full-screen lists with no
   map. They are sized by the glance scale (issue #817):
   the badge's radius is 46 px times it, and the text, the sign and its strokes follow. They sit in the bottom right of the corner
-  area (`cornerArea`, below), clear of the map buttons, and move up above the arrow where they
-  would touch it. During a drive with `SpeedDisplay.upcomingOn`, the next limit change on the
+  area (`cornerArea`, below), clear of the map buttons. Where they
+  would touch the arrow the sign goes over the badge, and where that touches it too they move up above
+  the arrow. During a drive with `SpeedDisplay.upcomingOn`, the next limit change on the
   route (4.9, Upcoming speed limit preview) sits left of the sign: a smaller sign of the same shape,
   with the distance to it in a pill under it, `UPCOMING_W` (72 px) times the glance scale wide.
   The road pill's reserve for the speed corner grows by the same width while it shows.
 - During a drive, with "Road ahead bar on the car screen" (`RouteBarPref.carOn`, off by default,
   apart from the phone's switch) on and the overview off, the road-ahead bar (10.2) runs along
-  the corner area's left edge (`drawRouteBar`), on
-  the snapshots and over the live map: the phone's `RouteBar.build` model, from the route's lights,
-  stop signs and cameras as the corridor draws them, the bundled plate cameras and the controller's
-  limit drops (`CarBridge.limitDrops`). Its sizes are written for 160 dpi and follow the overlay
-  scale over `CarScale.UNIT`. It is centered in the corner area's height
+  the corner area's right edge (`CarRouteBar`), on the snapshots and over the live map: the phone's
+  `RouteBar.build` model and look, with its window lengths, stops, jam minutes and distance to the
+  next stop. Marks come from the route's lights, stop signs and cameras as the corridor draws them,
+  the bundled plate cameras and the controller's limit drops (`CarBridge.limitDrops`); stops come
+  from the phone's list while it runs (`CarBridge.barStops`), else from the car's own
+  `RouteBarPlaces`. Its sizes are written for 160 dpi and follow the overlay scale over
+  `CarScale.UNIT`. It is centered in the corner area's height
   (`CarFraming.routeBarBounds`), beside the host's cards, where no card covers it: the band
   between a turn card and an ETA card along the surface's left wall changes with the cards' heights.
+  Of stops that would overlap on a short bar the nearest shows.
+  As on the phone in landscape it is on the right, its track on the screen's side, and the arrow, the
+  speed corner and the road pill take the room left of it (`barTakes`). It stands at the edge of the
+  visible area and moves aside while the host shows its map buttons there. In the narrow part of a split
+  screen, with the cards above and under the map, it is on the left (`CarFraming.barOnRight`: under
+  450 dp of free width with the trip card under the map).
+- A tap on that bar reaches Vela through the host's `onClick` (car API 5 and a touchscreen). A tap on
+  a stop opens `RouteStopsCarScreen`: name, distance, added time, price or plugs, and "Add stop",
+  which makes it the next stop. A tap elsewhere on the bar moves it further along the route
+  (`CarFraming.barFurther`), and a tap on its foot brings it back to the car, as does
+  `NavRouteBar.BACK_MS` without a tap. The bar does not follow a drag: the host reports a drag with
+  no starting point, so one on the bar cannot be told from one on the map. Where taps do not arrive,
+  the map strip has a button that lists the next 6 stops.
 
 
 ### 10.7 Street View
@@ -13062,9 +13129,12 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `arriveNearM` | 25 (`NavEngine.ARRIVE_NEAR_M`) | 0 to 40 | remote+adb | `NavEngine.kt` | within this of the arrival in a straight line the straight-line arrivals count whatever the line does |
 | `arriveOffLineM` | 20 (`NavEngine.ARRIVE_OFF_LINE_M`) | 5 to 60 | remote+adb | `NavEngine.kt` | a car this far or more off the line has left it, and the straight-line arrivals count as before |
 | `arriveOnLine` | 1 | switch | remote+adb | `NavEngine.kt` | the straight-line arrivals wait for a car on a line that still turns before its end (`arriveDetourM`, `arriveNearM`, `arriveOffLineM`); 0 off |
+| `barFastKw` | 50 (`CarProfile.FAST_KW`) | 3 to 400 | remote+adb | `RouteBarPlaces.kt` | least output, in kW, of a charger that counts as fast on the route bar (10.2) |
 | `barFuel` | 1 | switch | remote+adb | `RouteBarPlaces.kt` | fuel stations on the phone's route bar (10.2, The route bar); 0 asks for none |
 | `barFuelDetourMin` | 4 (`RouteBarStops.MAX_DETOUR_MIN`) | 1 to 30 | remote+adb | `RouteBarPlaces.kt` | most minutes a fuel station may add to the drive to show on the route bar (10.2) |
 | `barFuelOffM` | 1000 (`RouteBarStops.MAX_OFF_M`) | 50 to 3000 | remote+adb | `RouteBarPlaces.kt` | farthest from the route, in meters, a fuel station is looked at for the route bar (10.2) |
+| `barHighwayKm` | 30 (`RouteBar.HIGHWAY_WINDOW_M`) | 5 to 100 | remote+adb | `LaneGuide.kt` | kilometers of road the route bar shows on a highway (10.2) |
+| `barRoadStops` | 1 | switch | remote+adb | `RouteBarPlaces.kt` | chargers, rest stops and fuel lists from OpenStreetMap for the route bar (10.2); 0 asks for none |
 | `bikeShareGroupsMin` | 10 | 5 to 120 | remote+adb | `OpenServiceDials.kt` | how long the bike-share systems found around the view or a trip are kept |
 | `bikeShareRefreshSec` | 60 | 30 to 600 | remote+adb | `OpenServiceDials.kt` | how often the bike-share stations around the view are asked again |
 | `brandFirst` | 1 | switch | remote+adb | `BrandFirst.kt` | a chain's branches lead the other places in its results (5.6); 0 lists all nearest first |
@@ -13432,7 +13502,7 @@ Regressing one of these blocks a release.
   `CONSENT` to `PENDING` is dropped.
 - The hidden WebViews run Google's JavaScript with no account, for data only a browser engine
   is served. No sign-in is offered.
-- Onboarding is welcome, the Google choice, location, notifications, voice. The choice page
+- Onboarding is welcome, the car question, the Google choice, location, notifications, voice. The choice page
   (`GoogleChoice` in `WelcomeScreen.kt`) sets `GoogleFree` before `MapScreen` is composed, so
   no request to Google is made before the answer. "Use Google" is preselected. "Choose what
   Google is used for" under Continue opens `GoogleUsesSection` as a first-run page, with the
@@ -13443,7 +13513,10 @@ Regressing one of these blocks a release.
   `alprCameraBitmap`), and Settings > Navigation shows the plate and speed camera badges
   before their rows (`ToggleRow`'s `leading` slot), so the badge is explained where it is
   turned on and never drawn a second way.
-- The same page asks about saved drives (`TripChoices`): "Save my drives on this phone" writes
+- The car question (`CarChoice`, "What do you drive?") sits before the Google choice and holds
+  `CarPicker`, the same composable as Settings > My car. Continue writes `MyCar` (pref
+  `car_profile`, 10.2). Skip writes nothing. Nothing about the car is sent anywhere.
+- The Google page also asks about saved drives (`TripChoices`): "Save my drives on this phone" writes
   `trip_recording_on` and "Delete drives after 30 days" writes `trip_auto_clear`
   (`MapViewModel.TRIP_AUTO_CLEAR`), both on, written on Continue; the second shows only while
   the first is on. Installs from before it keep `trip_recording_on` as it was and read

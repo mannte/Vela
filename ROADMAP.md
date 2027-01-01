@@ -432,7 +432,11 @@ Each says what a check would look at. Take one off the list when it has been see
   seen: one that live traffic brings.
 - The route bar that scrolls, with fuel stations to tap (SPEC 10.2, `RouteBarPlaces`): unit tests
   and simulated drives with a downloaded region. Not yet seen: a real drive, a region not
-  downloaded, and a keypad. The car screen's bar neither scrolls nor shows stations.
+  downloaded, and a keypad.
+- The lane band, and the places to stop on the route bar, on the car screen (SPEC 10.6,
+  `CarLaneBand`, `CarRouteBar`, `RouteStopsCarScreen`): on the Desktop Head Unit through Android Auto
+  at 1280 by 720 with touch (wide part, narrow part, full screen, day and night) and at 800 by 480
+  with a rotary knob. Not yet seen in a real car.
 
 - The minutes beside a jam on the route bar (SPEC 10.2, `JamDelays`): unit tests
   and a recorded reply. Not yet seen on a real drive through a jam.

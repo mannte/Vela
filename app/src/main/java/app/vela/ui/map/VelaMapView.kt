@@ -1067,7 +1067,7 @@ fun VelaMapView(
         // NAV: the compass is the first button of the column on the right (Google's place for it),
         // the column's own size, once the column has been measured.
         // Landscape's buttons are a row along the top: the compass is the next one in it.
-        navMode && landscapeNow && navFabRowPx.intValue > 0 -> navFabTopPx.intValue + with(density) { 4.dp.roundToPx() }
+        navMode && landscapeNow && navFabRowPx.intValue > 0 -> navFabTopPx.intValue
         navMode && navFabTopPx.intValue > 0 -> (navFabTopPx.intValue - with(density) { (56.dp + 10.dp).roundToPx() }).coerceAtLeast(statusBarTopPx + gap8Px)
         navMode && landscapeNow -> statusBarTopPx + gap8Px
         navMode && navBannerBottomPx > 0 -> navBannerBottomPx + gap8Px
@@ -1085,7 +1085,7 @@ fun VelaMapView(
     // 2026-09-19). Step the compass in by the column's width so the two cannot meet, whatever the
     // stack currently holds.
     // The drive compass under the drive's column: a 48 dp view whose center is on the buttons' line.
-    val compassRightPx = if (navMode && landscapeNow && navFabRowPx.intValue > 0) navFabRowPx.intValue + with(density) { 14.dp.roundToPx() } else with(density) { (if (navMode && navFabTopPx.intValue > 0) MAP_BUTTON_CENTER_DP - 24.dp + app.vela.ui.nav.NavRouteBar.insetDp.floatValue.dp else if (navMode && landscapeNow) 8.dp + NAV_FAB_COLUMN_DP else 8.dp).roundToPx() }
+    val compassRightPx = if (navMode && landscapeNow && navFabRowPx.intValue > 0) navFabRowPx.intValue + with(density) { NAV_FAB_ROW_GAP_DP.roundToPx() } else with(density) { (if (navMode && navFabTopPx.intValue > 0) MAP_BUTTON_CENTER_DP - 24.dp + app.vela.ui.nav.NavRouteBar.insetDp.floatValue.dp else if (navMode && landscapeNow) 8.dp + NAV_FAB_COLUMN_DP else 8.dp).roundToPx() }
     // Browsing, the zoom buttons ("Prefer buttons over swipes", or a D-pad) stand over the
     // bottom-right stack, and higher still while results are minimized. On a screen too short for
     // them and the compass (a landscape phone), the compass moves one column in, beside them. The
@@ -10132,6 +10132,26 @@ private fun applyWaterLabels(style: StyleLayers, dark: Boolean) {
     if (!dark) l.setProperties(PropertyFactory.textHaloColor("#ffffff"))
 }
 
+/** A palette's road fills and its land, for its tunnels. */
+private class TunnelColors(val motorway: String, val major: String, val street: String, val land: String)
+
+/** Tunnels in the palette's own road colors, halfway to the land, with their dashed edges in the
+ *  road's color. Liberty's are cream and orange, and no palette function named them. */
+private fun applyTunnels(style: StyleLayers, c: TunnelColors) {
+    fun half(a: String): String {
+        val x = android.graphics.Color.parseColor(a); val y = android.graphics.Color.parseColor(c.land)
+        fun mid(shift: Int) = ((x shr shift and 0xFF) + (y shr shift and 0xFF)) / 2
+        return String.format(java.util.Locale.US, "#%02x%02x%02x", mid(16), mid(8), mid(0))
+    }
+    fun paint(color: String, vararg names: String) = names.forEach { n ->
+        style.getLayer("tunnel_$n")?.setProperties(PropertyFactory.lineColor(half(color)))
+        style.getLayer("tunnel_${n}_casing")?.setProperties(PropertyFactory.lineColor(if (color == "#ffffff") "#dadde2" else color))
+    }
+    paint(c.motorway, "motorway", "motorway_link")
+    paint(c.major, "trunk_primary")
+    paint(c.street, "secondary_tertiary", "link", "minor", "street", "service_track")
+}
+
 internal fun applyMapTheme(style: StyleLayers, dark: Boolean, amoled: Boolean = false) {
     val basemapSource = basemapSrc(style) ?: return
     // Two compiled color sets, picked in Settings -> Appearance (MapColors): "modern" is the
@@ -10147,6 +10167,17 @@ internal fun applyMapTheme(style: StyleLayers, dark: Boolean, amoled: Boolean = 
         else -> applyLight(style) // Contrast by day draws as Modern
     }
     applyWaterLabels(style, dark || amoled)
+    applyTunnels(
+        style,
+        when {
+            amoled -> TunnelColors("#22262C", "#22262C", "#1A1D22", "#000000")
+            dark && classic -> TunnelColors("#9c7f4f", "#6a707b", "#565b64", "#2b2f36")
+            dark && contrast -> CONTRAST_DARK.let { TunnelColors(it.motorway, it.major, it.minor, it.land) }
+            dark -> MODERN_DARK.let { TunnelColors(it.motorway, it.major, it.minor, it.land) }
+            classic -> TunnelColors("#f9d27a", "#ffffff", "#ffffff", "#f2f1ee")
+            else -> TunnelColors("#8aa4c0", "#aab9c9", "#aab9c9", "#f8f7f7")
+        },
+    )
     widenStreets(style)
     if (!classic && !contrast && !amoled) applyRoadEdges(style, dark)
     // Country and city names in the reader's language (issue #598). Here rather than in the four

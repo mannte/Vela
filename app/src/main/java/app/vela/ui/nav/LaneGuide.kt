@@ -48,8 +48,24 @@ object LaneGuide {
         private set
     const val BAND_TILT_DEG = 60.0
 
+    /** Travel between two workings of the lane band, meters. */
+    const val BAND_EVERY_M = 200.0
+
     /** The profile for [route], when it has been read for that very route. */
     fun profileFor(route: Route?): LaneProfile? = profile.value?.takeIf { route != null && it.first === route }?.second
+
+    /** The road under a car on its route, from the profile: a lookup by place alone can take a street
+     *  over a tunnel. Null off the route, or where the profile does not say. */
+    fun roadUnder(s: app.vela.core.nav.NavSession.State): LaneProfile.RoadStretch? =
+        if (!s.navigating || s.nav.offRoute) null else profileFor(s.route)?.roadAt(s.nav.traveledM)
+
+    /** How much road the road ahead bar shows for a car [carM] along [route]
+     *  ([app.vela.core.nav.RouteBar.windowM]; dial `barHighwayKm`). */
+    fun barWindowM(route: Route, limits: List<app.vela.core.model.LimitSpan>, carM: Double): Double =
+        app.vela.core.nav.RouteBar.windowM(
+            profileFor(route), limits, carM,
+            app.vela.ui.AppTune.value("barHighwayKm", app.vela.core.nav.RouteBar.HIGHWAY_WINDOW_M / 1000.0).coerceIn(5.0, 100.0) * 1000.0,
+        )
 
     /** Read [route]'s profile with [engine] unless its road is already read or being read.
      *  Null drops it. Called on the main thread. */
@@ -78,6 +94,8 @@ internal class LaneProfileReads {
 
     @Synchronized
     fun ensure(route: Route?, scope: CoroutineScope, read: (List<app.vela.core.model.LatLng>) -> LaneProfile?) {
+        // A read whose screen closed under it is no read: the next one to ask starts it again.
+        if (job?.isCancelled == true && _profile.value?.first !== asked) asked = null
         val before = asked
         if (route === before) return
         asked = route
@@ -142,7 +160,7 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     )
     // The band is worked out again every BAND_EVERY_M of travel, at a new step and when the profile
     // arrives: a source update re-lays the layer, so never per fix.
-    val bucket = (state.nav.traveledM / BAND_EVERY_M).toInt()
+    val bucket = (state.nav.traveledM / LaneGuide.BAND_EVERY_M).toInt()
     val band = androidx.compose.runtime.remember(route, next, bucket, profile, advice != null, plan) {
         plan?.let {
             app.vela.core.nav.LaneAlternative.draw(
@@ -156,9 +174,6 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
     androidx.compose.runtime.SideEffect { LaneGuide.setBand(band, app.vela.core.nav.LaneAhead.zoomStep(state.nav.distanceToNextManeuver, dials)) }
     return LaneCard(advice, held)
 }
-
-/** Travel between two workings of the lane band, meters. */
-private const val BAND_EVERY_M = 200.0
 
 /** The faster route stays on the map this far past its turn, and its label sits this far along it, meters. */
 private const val FASTER_PAST_M = 100.0

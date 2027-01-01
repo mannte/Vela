@@ -246,9 +246,14 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         }.getOrNull()
     }
 
-    /** [RouteEngine.laneProfile] from the installed obf files: the road nearest each sample of
-     *  [polyline] that runs the polyline's way (one-way roads only: OsmAnd keeps `lanes` and
-     *  `turn:lanes` but not their per-direction forms), within [LANE_SNAP_M]. */
+    /** A road the route can be on at a sample: the segment nearest it, what the map says of it, and
+     *  how far it is, meters. */
+    private class LaneCand(val seg: net.osmand.router.BinaryRoutePlanner.RouteSegmentPoint, val read: app.vela.core.nav.LaneProfiles.Read, val offM: Double)
+
+    /** [RouteEngine.laneProfile] from the installed obf files: at each sample of [polyline] the roads
+     *  within [LANE_SNAP_M] that run its way, and of those the chain that connects
+     *  ([app.vela.core.nav.LaneProfiles.match]). On a two-way road the lanes are the
+     *  ones mapped for the route's way ([app.vela.core.nav.LaneProfiles.laneTags]). */
     override fun laneProfile(polyline: List<LatLng>): app.vela.core.nav.LaneProfile? {
         if (polyline.size < 2) return null
         val all = regions().filter { it.id !in failed }
@@ -258,33 +263,72 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         val sides = ArrayList<app.vela.core.nav.LaneProfile.SideRoad>()
         val nodesSeen = HashSet<Long>()
         val cum = app.vela.core.nav.RouteProjection.cumulative(polyline)
-        for (smp in samples) {
-            val p = smp.at
-            val cands = all.filter { it.covers(p) }.sortedBy { (it.n - it.s) * (it.e - it.w) }
-            val readers = cands.mapNotNull { reader(it) }
-            if (readers.isEmpty()) { reads.add(null); continue }
-            val leftSide = app.vela.core.nav.LaneProfiles.leftSide(cands.first().id)
-            val read = runCatching {
-                // One lookup per hold of the lock, so the speed-limit badge is never held up long.
-                synchronized(routeLock) {
-                    val key = cands.joinToString(",") { it.id }
-                    val ctx = limitCtx?.takeIf { limitCtxKey == key } ?: RoutePlannerFrontEnd().buildRoutingContext(
-                        builder().build(profileFor(TravelMode.DRIVE)!!, RoutingConfiguration.RoutingMemoryLimits(LIMIT_MEMORY_MB, NATIVE_MEMORY_MB), emptyMap()),
-                        null, readers.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.NORMAL,
-                    ).also { limitCtx = it; limitCtxKey = key }
-                    val seg = RoutePlannerFrontEnd().findRouteSegment(p.lat, p.lng, ctx, null) ?: return@synchronized null
-                    (listOf(seg) + seg.others.orEmpty()).asSequence()
-                        .filter { it.distToProj <= LANE_SNAP_M * LANE_SNAP_M }
-                        .sortedBy { it.distToProj }
-                        .mapNotNull { s -> laneRead(s, smp.bearingDeg, leftSide)?.let { s to it } }
-                        .firstOrNull()
-                        ?.also { (s, _) -> runCatching { sideRoadsNear(ctx, s, smp, polyline, cum, nodesSeen, sides) } }
-                        ?.second
+        var last: LaneCand? = null
+        // A block at a time, so a long route does not hold all its roads at once.
+        for (block in samples.chunked(LANE_BLOCK)) {
+            val ctxs = arrayOfNulls<RoutingContext>(block.size)
+            val cands = block.mapIndexed { i, smp -> runCatching { laneCands(smp, all) { ctxs[i] = it } }.getOrDefault(emptyList()) }
+            val near = HashMap<Long, Set<Long>>()
+            val picked = app.vela.core.nav.LaneProfiles.match(
+                cands.map { l -> l.map { it.offM } },
+                start = last?.let { p -> cands[0].indexOfFirst { it.seg.road.id == p.seg.road.id }.takeIf { it >= 0 } },
+            ) { i, x, y ->
+                val p = cands[i][x].seg.road; val q = cands[i + 1][y].seg.road
+                p.id == q.id || q.id in near.getOrPut(p.id * 31 + i) {
+                    runCatching { synchronized(routeLock) { connected(ctxs[i]!!, p, block[i].at) } }.getOrDefault(emptySet())
                 }
-            }.getOrNull()
-            reads.add(read)
+            }
+            for ((i, smp) in block.withIndex()) {
+                val c = cands[i].getOrNull(picked[i])
+                last = c
+                reads.add(c?.read)
+                if (c == null || c.seg.road.oneway == 0) continue
+                runCatching { synchronized(routeLock) { sideRoadsNear(ctxs[i]!!, c.seg, smp, polyline, cum, nodesSeen, sides) } }
+            }
         }
         return app.vela.core.nav.LaneProfiles.build(samples, reads, sideRoads = sides)
+    }
+
+    /** The roads at [smp] that run the route's way. One lookup per hold of the lock, so the speed
+     *  limit badge is never held up long. */
+    private fun laneCands(smp: app.vela.core.nav.LaneProfiles.Sample, all: List<Region>, used: (RoutingContext) -> Unit): List<LaneCand> {
+        val p = smp.at
+        val files = all.filter { it.covers(p) }.sortedBy { (it.n - it.s) * (it.e - it.w) }
+        val readers = files.mapNotNull { reader(it) }
+        if (readers.isEmpty()) return emptyList()
+        val leftSide = app.vela.core.nav.LaneProfiles.leftSide(files.first().id)
+        return synchronized(routeLock) {
+            val key = files.joinToString(",") { it.id }
+            val ctx = limitCtx?.takeIf { limitCtxKey == key } ?: RoutePlannerFrontEnd().buildRoutingContext(
+                builder().build(profileFor(TravelMode.DRIVE)!!, RoutingConfiguration.RoutingMemoryLimits(LIMIT_MEMORY_MB, NATIVE_MEMORY_MB), emptyMap()),
+                null, readers.toTypedArray(), RoutePlannerFrontEnd.RouteCalculationMode.NORMAL,
+            ).also { limitCtx = it; limitCtxKey = key }
+            used(ctx)
+            val found = ArrayList<net.osmand.router.BinaryRoutePlanner.RouteSegmentPoint>()
+            // It takes the one it answers out of the list. Its own distance is weighed by road class.
+            RoutePlannerFrontEnd().findRouteSegment(p.lat, p.lng, ctx, found)?.let { found += it }
+            found.map { it to LatLng(net.osmand.util.MapUtils.get31LatitudeY(it.preciseY), net.osmand.util.MapUtils.get31LongitudeX(it.preciseX)).distanceTo(p) }
+                .filter { it.second <= LANE_SNAP_M }.sortedBy { it.second }.distinctBy { it.first.road.id }
+                .mapNotNull { (s, m) -> laneRead(s, smp.bearingDeg, leftSide)?.let { LaneCand(s, it, m) } }
+        }
+    }
+
+    /** The roads that can be reached from [road] over nodes within [LANE_LINK_M] of [at], itself
+     *  included: where the next sample can be. Under [routeLock]. */
+    private fun connected(ctx: RoutingContext, road: RouteDataObject, at: LatLng): Set<Long> {
+        val seen = hashSetOf(road.id)
+        var front = listOf(road)
+        repeat(LANE_LINKS) {
+            front = front.flatMap { r ->
+                (0 until r.pointsLength).filter { r.at(it).distanceTo(at) <= LANE_LINK_M }.flatMap { k ->
+                    val out = ArrayList<RouteDataObject>()
+                    var s = ctx.loadRouteSegment(r.getPoint31XTile(k), r.getPoint31YTile(k), 0)
+                    while (s != null) { out += s.road; s = s.next }
+                    out
+                }
+            }.filter { seen.add(it.id) }
+        }
+        return seen
     }
 
     private fun RouteDataObject.at(k: Int) = LatLng(net.osmand.util.MapUtils.get31LatitudeY(getPoint31YTile(k)), net.osmand.util.MapUtils.get31LongitudeX(getPoint31XTile(k)))
@@ -358,7 +402,7 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         return app.vela.core.nav.LaneProfiles.Way(if (road.lanes > 0) road.lanes else turns ?: 0, line)
     }
 
-    /** The lanes of [seg]'s road when it is one-way the route's way ([bearingDeg]), else null. */
+    /** What the map says of [seg]'s road when it runs the route's way ([bearingDeg]), else null. */
     private fun laneRead(seg: net.osmand.router.BinaryRoutePlanner.RouteSegmentPoint, bearingDeg: Double, leftSide: Boolean): app.vela.core.nav.LaneProfiles.Read? {
         val r = seg.road
         val i = seg.segmentStart.toInt()
@@ -367,20 +411,23 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         fun pt(k: Int) = LatLng(net.osmand.util.MapUtils.get31LatitudeY(r.getPoint31YTile(k)), net.osmand.util.MapUtils.get31LongitudeX(r.getPoint31XTile(k)))
         var roadDeg = if (j > i) pt(i).bearingTo(pt(j)) else pt(j).bearingTo(pt(i))
         // oneway: 1 along the way's points, -1 against them, 0 both ways.
-        when (r.oneway) {
-            0 -> return null
-            -1 -> roadDeg += 180.0
-        }
-        val d = ((roadDeg - bearingDeg + 540.0) % 360.0) - 180.0
-        if (kotlin.math.abs(d) > LANE_AHEAD_DEG) return null
-        return app.vela.core.nav.LaneProfiles.Read(r.lanes.coerceAtLeast(0), r.getValue("turn:lanes")?.takeIf { it.isNotBlank() }, leftSide)
+        if (r.oneway == -1) roadDeg += 180.0
+        val d = kotlin.math.abs(((roadDeg - bearingDeg + 540.0) % 360.0) - 180.0)
+        val back = r.oneway == 0 && d > 90.0
+        if ((if (back) 180.0 - d else d) > LANE_AHEAD_DEG) return null
+        val kmh = obfKmh(r, if (r.oneway == 0) !back else r.oneway == 1)
+        val road = app.vela.core.nav.LaneProfiles.road(r.getHighway(), kmh)
+        val (lanes, turns) = app.vela.core.nav.LaneProfiles.laneTags(twoWay = r.oneway == 0, back = back) { r.getValue(it) }
+        return app.vela.core.nav.LaneProfiles.Read(lanes, turns, leftSide, road, kmh)
     }
 
     /** The posted limit of [road] in km/h the way it was driven, or null: untagged, derestricted
      *  (`maxspeed=none`, stored as [RouteDataObject.NONE_MAX_SPEED]), or 150 or more, where a wrong
      *  number on an autobahn is worse than a blank. One rule for the badge and the route's spans. */
     private fun obfKmh(road: RouteDataObject, forward: Boolean): Double? {
-        val mps = road.getMaximumSpeed(forward)
+        // Where a road has both, the library can answer with `maxspeed` for the limit of one way.
+        val own = road.getValue(if (forward) "maxspeed:forward" else "maxspeed:backward")?.let { RouteDataObject.parseSpeed(it, 0f) }?.takeIf { it > 0f }
+        val mps = own ?: road.getMaximumSpeed(forward)
         if (mps <= 0f || mps >= RouteDataObject.NONE_MAX_SPEED - 0.5f) return null
         val kmh = mps * 3.6
         return if (kmh < 150.0) kmh else null
@@ -678,6 +725,11 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         const val SIDE_NODE_M = 20.0
         /** And one heading more than this off the route's way, degrees. */
         const val LANE_AHEAD_DEG = 40.0
+        /** Samples matched to roads at a time (30 km of road). */
+        const val LANE_BLOCK = 1000
+        /** Roads connect from one sample to the next over nodes this near, meters, and this many steps. */
+        const val LANE_LINK_M = 75.0
+        const val LANE_LINKS = 3
         const val LIMIT_MEMORY_MB = 32 // the lookup context only ever holds the tiles around the puck
         private const val TAG = "VelaObf"
         private const val JCL_LOG_PROP = "org.apache.commons.logging.Log"

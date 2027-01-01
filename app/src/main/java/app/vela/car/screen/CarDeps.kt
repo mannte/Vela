@@ -2,6 +2,7 @@ package app.vela.car.screen
 
 import androidx.car.app.CarContext
 import app.vela.car.CarMapRenderer
+import app.vela.car.appString
 import app.vela.core.data.MapDataSource
 import app.vela.core.data.PlaceShortcutStore
 import app.vela.core.data.RecentPlaceStore
@@ -42,6 +43,13 @@ data class CarDeps(
     // (set as the callback in each onStart) and just switch its mode (browse / preview / nav).
     private var sharedRenderer: CarMapRenderer? = null
     fun mapRenderer(ctx: CarContext): CarMapRenderer =
-        sharedRenderer ?: CarMapRenderer(ctx, locationProvider, navSession, basemapStore, http, voiceGuide).also { sharedRenderer = it }
+        sharedRenderer ?: CarMapRenderer(ctx, locationProvider, navSession, basemapStore, http, voiceGuide) { scope, onChange ->
+            app.vela.ui.map.RouteBarPlaces(
+                scope, mapDataSource, http,
+                packs = { at -> runCatching { offlinePois.search("gas station", at, limit = 100) }.getOrDefault(emptyList()) },
+                unnamed = { ctx.appString(if (it == app.vela.core.nav.RoadStop.Kind.REST) app.vela.R.string.nav_bar_rest_stop else app.vela.R.string.nav_bar_charger) },
+                onChange = onChange,
+            )
+        }.also { sharedRenderer = it }
     fun stopMapRenderer() { sharedRenderer?.stop() }
 }

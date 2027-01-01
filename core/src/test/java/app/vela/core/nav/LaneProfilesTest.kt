@@ -66,6 +66,15 @@ class LaneProfilesTest {
         assertEquals(30.0, two[0].toM, 1e-6)
     }
 
+    @Test fun aTwoWayRoadHasTheLanesMappedForItsWay() {
+        val road = mapOf("lanes" to "4", "lanes:forward" to "3", "lanes:backward" to "1", "turn:lanes:forward" to "through|through|right")
+        assertEquals(3 to "through|through|right", LaneProfiles.laneTags(twoWay = true, back = false) { road[it] })
+        assertEquals(1 to null, LaneProfiles.laneTags(twoWay = true, back = true) { road[it] })
+        // Four lanes for both ways together: how many are the car's is not known.
+        assertEquals(0 to null, LaneProfiles.laneTags(twoWay = true, back = false) { mapOf("lanes" to "4")[it] })
+        assertEquals(4 to "left|through|through|right", LaneProfiles.laneTags(twoWay = false, back = false) { mapOf("lanes" to "4", "turn:lanes" to "left|through|through|right")[it] })
+    }
+
     @Test fun theDrivingSideComesFromTheRegion() {
         for (id in listOf("great-britain", "great-britain-scotland", "japan-kanto", "india", "malta")) org.junit.Assert.assertTrue(id, LaneProfiles.leftSide(id))
         for (id in listOf("netherlands", "netherlands-utrecht", "indiana", "france", "american-oceania")) org.junit.Assert.assertFalse(id, LaneProfiles.leftSide(id))

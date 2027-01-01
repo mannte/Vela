@@ -122,8 +122,8 @@ lane the exit lane opens from. Both show from 300 m before a city junction, and 
 from 2 km or 60 seconds of travel, whichever is further.
 
 Where the lanes change come from the downloaded region of the area: a lookup every 30 m along the
-route reads the `lanes` and `turn:lanes` of the one-way road under it, once per route. Where the
-map has no lane count (no region downloaded, a road nobody tagged, a two-way road) Vela shows no
+route reads the `lanes` and `turn:lanes` of the road under it, for the way you drive, once per route. Where the
+map has no lane count (no region downloaded, a road nobody tagged, a two-way road with one count for both ways) Vela shows no
 lanes at all: a guess can send you to a lane that is not there.
 
 The map's lanes are a road surface with its edges and lane lines, and a
@@ -138,7 +138,7 @@ thick block marking between it and your lanes. Where a second exit lane is added
 to the outside and the new one opens between it and the road. A slip road comes in the same way. At the split
 the blue goes on along your route and the other lanes follow their own road, fading out. The camera tilts to 60 degrees while it shows. Far off it stands back,
 so the split comes into view under the card at about 640 m, and it moves closer from there to the
-last 300 m. The car's card gets the lanes of the road you are on as its lane image.
+last 300 m. The car's card shows the junction's lanes, and the car's map the same band.
 
 While a faster route is on offer the map shows it in green: its line from where it leaves yours,
 the lanes that lead onto it beside your blue ones, and the time it saves on a label at the split.
@@ -342,15 +342,18 @@ yield in a collision. The white ones yield to cameras, lights, stop signs and pl
 
 ### The road-ahead bar
 
-"Road ahead bar" (Settings > Navigation, off by default) draws the next `WINDOW_M = 5_000` m of
+"Show the road ahead bar" (Settings > Navigation > Road ahead bar, off by default) draws the next `WINDOW_M = 5_000` m (`HIGHWAY_WINDOW_M = 30_000` on a highway) of
 the route as a strip on the left edge (`RouteBarStrip`), and with the phone on its side on the
 right edge, with the round buttons in a row along the top beside it. "Road ahead bar on the car screen" (off by
-default) draws it on the car screen beside the cards (`CarMapRenderer.drawRouteBar`), whatever the
+default) draws it on the car screen's right edge (`CarMapRenderer.drawRouteBar`), whatever the
 phone's switch says. Scaled to a whole long trip, everything
 nearby lands in one pixel. With under 400 m left the bar holds nothing. Once on, it stays up for
 the whole drive, an empty track included, so a bar the driver turned on never looks broken.
-"Hide when nothing is ahead" under it (off by default) hides it while the next 5 km hold no
-traffic, light, sign, crossing, hump, camera or fuel station (`RouteBar.Model.shown`).
+"Hide when nothing is ahead" under it (off by default) hides it while it holds no
+traffic, mark or place to stop (`RouteBar.Model.shown`).
+
+The same page picks what is on it, for the phone and the car screen: jams, cameras, limit drops and
+level crossings start on, lights with stop signs and speed bumps off.
 
 - Congestion is painted on the track in amber, red and dark red. "+7" beside a jam is the minutes it
   costs, from the jams Google names in the route's reply. Light congestion it does not name has no
@@ -370,13 +373,22 @@ Drag the bar down to look further along the route, as far as the destination. Th
 stretch you are looking at. The bar returns to the car after 10 seconds, or with a tap on the arrow
 at its foot.
 
-Blue pump badges are fuel stations. A station has to be within 1 km of the route and add no more
+Blue pump badges are fuel stations, green ones chargers and a P is a rest stop. Which of the first two
+show follows Settings > My car: gas stations for gas and diesel, chargers for electric, and for a
+plug-in hybrid gas stations, plus chargers if you ask for them. "Only my fuel" hides a station whose
+fuels are on OpenStreetMap without yours; one with no list stays, since most have none. A charger
+needs a plug your car takes and 50 kW, or any output with "All chargers". A rest stop shows where there
+is no station or charger beside it.
+
+A stop has to be within 1 km of the route and add no more
 than 4 minutes, as the open router prices it. Distance alone is no use here: a station across the
 motorway sits 50 m from your line and can cost a quarter of an hour. A tap opens a card with the
-minutes it adds and its price, and "Add stop" puts it in the drive. Prices exist for the US (Google)
-and the UK (the government's file); elsewhere the card says "Price unknown". The stations come from
+minutes it adds and its price, or a charger's plugs and output, and "Add stop" puts it in the drive. Prices exist for the US (Google)
+and the UK (the government's file); elsewhere the card says "Price unknown". The gas stations come from
 a downloaded region's places, read 10 km of route at a time, or from a Google search where no region
-is downloaded. The car screen's bar does not show them yet.
+is downloaded. Chargers, rest stops and fuel lists always come from OpenStreetMap's Overpass servers,
+because many have no name and the region files leave those out. The car screen's bar shows them too
+([chapter 10](10-android-auto.md)).
 
 ### Whose stop sign it is
 

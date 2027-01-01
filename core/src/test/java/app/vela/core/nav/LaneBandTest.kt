@@ -219,4 +219,32 @@ class LaneBandTest {
         val turn = Maneuver(ManeuverType.TURN_RIGHT, "x", line[10], 1000.0, 60.0)
         assertNull(LaneBand.draw(line, cum, listOf(turn), 0, 500.0, 200.0, 10.0, road, dials))
     }
+
+    @Test fun aCrossingsTurnLanesOpenAndCloseBesideLanesThatStayPut() {
+        fun t(v: String) = LaneProfiles.turns(v)
+        val fork = Maneuver(
+            ManeuverType.KEEP_LEFT, "x", line[25], 1000.0, 60.0,
+            lanes = listOf(lane("straight", valid = true), lane("straight", valid = true), lane("right"), lane("right")),
+        )
+        val p = LaneProfile(listOf(
+            LaneProfile.Stretch(0.0, 2380.0, 2, null),
+            LaneProfile.Stretch(2380.0, 2440.0, 4, t("left|through|through|right")),
+            LaneProfile.Stretch(2440.0, 2500.0, 2, null),
+            LaneProfile.Stretch(2500.0, 2600.0, 4, t("through|through|right|right")),
+        ), roads = listOf(LaneProfile.RoadStretch(0.0, 2600.0, LaneProfile.Road.OTHER)))
+        val d = LaneBand.draw(line, cum, listOf(fork), 0, 2320.0, 280.0, 12.0, p, dials)!!
+        val w = LaneBand.LANE_M * LaneAhead.BAND_SCALE_CITY
+        // Both lanes that go on are blue all the way, and neither moves sideways.
+        d.sections.filter { it.atM < 2590.0 }.forEach {
+            assertEquals(-1.5 * w, east(it.bandLeft), 0.2)
+            assertEquals(0.5 * w, east(it.bandRight), 0.2)
+        }
+        // The crossing has a lane more on each side; the fork's two are both on the right.
+        val crossing = d.sections.last { it.atM < 2440.0 }
+        assertEquals(-2.5 * w, east(crossing.left), 0.3)
+        assertEquals(1.5 * w, east(crossing.right), 0.3)
+        val near = d.sections.last { it.atM < 2590.0 }
+        assertEquals(-1.5 * w, east(near.left), 0.2)
+        assertEquals(2.5 * w, east(near.right), 0.3)
+    }
 }

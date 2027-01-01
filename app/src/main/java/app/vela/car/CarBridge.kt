@@ -56,6 +56,12 @@ object CarBridge {
     /** Sharp speed limit drops along the driven route, paired with the polyline they belong to. */
     val limitDrops = MutableStateFlow<Pair<List<LatLng>?, List<app.vela.core.nav.LimitDrops.Drop>>>(null to emptyList())
 
+    /** The places to stop along the driven route that the phone's road ahead bar found, for the route
+     *  line [poly]; [find] gives a stop's place by its id. Null while the phone shows no bar: the
+     *  car then looks for them itself. */
+    class BarStops(val poly: List<LatLng>, val stops: List<app.vela.core.nav.RouteBar.Stop>, val find: (String) -> app.vela.core.model.Place?)
+    @Volatile var barStops: BarStops? = null
+
     /** Return the bridged items when they belong to [poly], or null when absent or from another route. */
     internal fun <T> matchRouteData(paired: Pair<List<LatLng>?, List<T>>, poly: List<LatLng>): List<T>? {
         val (p, items) = paired
@@ -92,5 +98,6 @@ object CarBridge {
         speedCameras.value = null to emptyList()
         limitDrops.value = null to emptyList()
         upcomingSpeedLimit.value = null
+        barStops = null
     }
 }

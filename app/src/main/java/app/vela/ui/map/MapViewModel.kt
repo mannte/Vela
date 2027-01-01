@@ -1552,7 +1552,8 @@ class MapViewModel @Inject constructor(
         if (limitJob?.isActive == true) return
         lastLimitLoc = here
         limitJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val kmh = runCatching { routeEngine.currentRoadLimit(here.lat, here.lng) }.getOrNull()
+            val road = app.vela.ui.nav.LaneGuide.roadUnder(navSession.state.value)
+            val kmh = if (road != null) road.kmh else runCatching { routeEngine.currentRoadLimit(here.lat, here.lng) }.getOrNull()
             coroutineContext.ensureActive() // canceled mid-snap by clearSpeedLimit (stopNav/replay teardown)?
                                             // throw rather than resurrect the badge the teardown just cleared (audit 2026-07-06)
             if (kmh != null) {
@@ -7706,9 +7707,9 @@ class MapViewModel @Inject constructor(
     /** The driver scrolled the route bar to [aheadM] past the car. */
     fun routeBarLookAhead(aheadM: Double) = nav.routeBarLookAhead(aheadM)
 
-    /** A tap on a fuel station on the route bar: the same card as a tapped place. The bar already
-     *  asked the router what the station adds, so that shows at once; the price is looked up now,
-     *  for this one station. */
+    /** A tap on a place to stop on the route bar: the same card as a tapped place. The bar already
+     *  asked the router what the station adds, so that shows at once; a gas station's price is
+     *  looked up now, for this one station. */
     fun offerRouteBarStop(id: String) {
         val p = nav.routeBarPlace(id) ?: return
         navTapDetourJob?.cancel()
@@ -7720,7 +7721,8 @@ class MapViewModel @Inject constructor(
         }
         if (p.detourSeconds == null) priceNavTapDetour(p)
         navTapPriceJob?.cancel()
-        if (p.fuelPrice != null) return
+        // A charger and a rest stop have no fuel price to look up.
+        if (p.fuelPrice != null || nav.routeBarStopKind(id) != app.vela.core.nav.RouteBar.StopKind.FUEL) return
         navTapPriceJob = viewModelScope.launch {
             val found = nav.withFuelPrice(p)
             val priced = runCatching { UkFuelPrices.fill(appContext, http, listOf(found)) }.getOrNull()?.firstOrNull() ?: found

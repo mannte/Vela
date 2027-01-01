@@ -97,12 +97,12 @@ object LaneImage {
         return bmp
     }
 
-    /** Car lanes and an image for the road under the car ([app.vela.core.nav.LaneAhead], SPEC
-     *  10.2, Lanes ahead): each lane a cell, the lanes to use filled blue with white arrows, a lane that is fine
-     *  for now outlined dashed, the rest gray. A lane's directions are recommended when it is one
-     *  to use. */
+    /** Car lanes and an image for the junction ahead ([app.vela.core.nav.LaneAhead], SPEC 10.2, Lanes
+     *  ahead), as on the phone's card: each lane a cell, the lanes to use filled blue with white
+     *  arrows, the rest gray. The map draws the road under the car. A lane's directions are
+     *  recommended when it is one to use. */
     fun buildNow(advice: app.vela.core.nav.LaneAhead.Advice): Pair<List<Lane>, CarIcon>? {
-        val row = advice.now
+        val row = advice.junction
         if (row.size == 0) return null
         val lanes = row.arrows.mapIndexed { i, ind ->
             val use = row.states[i] == app.vela.core.nav.LaneAhead.State.USE
@@ -122,10 +122,6 @@ object LaneImage {
             strokeCap = Paint.Cap.BUTT; strokeJoin = Paint.Join.ROUND
         }
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = 4f * u; color = Color.parseColor("#9CC0FF")
-            pathEffect = android.graphics.DashPathEffect(floatArrayOf(10f * u, 8f * u), 0f)
-        }
         val blue = Color.parseColor("#2F6FE4")
         val dim = Color.parseColor("#80868B")
         val foot = (TOP + LANE_GLYPH) * u
@@ -134,14 +130,7 @@ object LaneImage {
             val left = (SIDE + LANE_PITCH * i + 4f) * u
             val right = (SIDE + LANE_PITCH * (i + 1) - 4f) * u
             val r = android.graphics.RectF(left, 2f * u, right, h - 2f * u)
-            when (state) {
-                app.vela.core.nav.LaneAhead.State.USE -> { fill.color = blue; c.drawRoundRect(r, 14f * u, 14f * u, fill) }
-                app.vela.core.nav.LaneAhead.State.OK -> {
-                    fill.color = Color.argb(56, 47, 111, 228); c.drawRoundRect(r, 14f * u, 14f * u, fill)
-                    c.drawRoundRect(r, 14f * u, 14f * u, outline)
-                }
-                app.vela.core.nav.LaneAhead.State.AWAY -> Unit
-            }
+            if (state == app.vela.core.nav.LaneAhead.State.USE) { fill.color = blue; c.drawRoundRect(r, 14f * u, 14f * u, fill) }
             val color = if (state == app.vela.core.nav.LaneAhead.State.AWAY) dim else Color.WHITE
             val cx = (SIDE + LANE_PITCH * (i + 0.5f)) * u
             laneGlyphs(ind.map { if (it == "none") "straight" else it }, cx, foot, u * 0.85f).forEach { g ->

@@ -1366,11 +1366,15 @@ internal class NavController(
     private var routeBarMarks: List<Pair<app.vela.core.nav.RouteBar.Mark, Double>> = emptyList()
     private var routeBarTotalM: Double? = null // the polyline's own length, the axis the marks are measured on
 
-    /** The fuel stations on the bar, and how far past the car the driver has scrolled it. */
-    private val barPlaces = RouteBarPlaces(scope, dataSource, { host.fuelInPacks(it) }) { rebuildRouteBar() }
+    /** The places to stop on the bar, and how far past the car the driver has scrolled it. */
+    private val barPlaces = RouteBarPlaces(
+        scope, dataSource, http, { host.fuelInPacks(it) },
+        unnamed = { appContext.getString(if (it == app.vela.core.nav.RoadStop.Kind.REST) app.vela.R.string.nav_bar_rest_stop else app.vela.R.string.nav_bar_charger) },
+    ) { rebuildRouteBar() }
     private var barAheadM = 0.0
 
     fun routeBarPlace(id: String): app.vela.core.model.Place? = barPlaces.place(id)
+    fun routeBarStopKind(id: String) = barPlaces.kindOf(id)
     suspend fun withFuelPrice(p: app.vela.core.model.Place) = barPlaces.priced(p)
 
     /** The driver scrolled the bar to [aheadM] past the car: read the stations up to there. */
@@ -1385,10 +1389,12 @@ internal class NavController(
     }
 
     private fun barModel(route: Route, traveledM: Double): app.vela.core.nav.RouteBar.Model {
-        // A train or a bus has no use for fuel, and neither has a walk or a bike ride.
-        if (_state.value.travelMode == TravelMode.DRIVE) barPlaces.want(route, traveledM, barAheadM)
+        val windowM = app.vela.ui.nav.LaneGuide.barWindowM(route, if (route.polyline === limitPoly) limitSpans else route.limitSpans, traveledM)
+        // Stops are for a drive: a train or a bus has no use for them, nor has a walk or a bike ride.
+        if (_state.value.travelMode == TravelMode.DRIVE) barPlaces.want(route, traveledM, barAheadM, windowM)
+        app.vela.car.CarBridge.barStops = app.vela.car.CarBridge.BarStops(route.polyline, barPlaces.stops, barPlaces::place)
         return app.vela.core.nav.RouteBar.build(
-            app.vela.core.nav.RouteBar.Source(route, routeBarMarks, routeBarTotalM, barLimitDrops(route), barPlaces.stops),
+            app.vela.core.nav.RouteBar.Source(route, routeBarMarks, routeBarTotalM, barLimitDrops(route), barPlaces.stops, app.vela.ui.RouteBarPref.show(), windowM),
             traveledM,
         )
     }
@@ -1401,6 +1407,7 @@ internal class NavController(
                 routeBarKey = null
                 routeBarMarks = emptyList()
                 barPlaces.clear()
+                app.vela.car.CarBridge.barStops = null
                 barAheadM = 0.0
                 _state.update { it.copy(routeBar = null) }
             }
@@ -1476,6 +1483,7 @@ internal class NavController(
     /** Show or hide the route bar (pref `route_bar`). */
     fun setRouteBar(on: Boolean) {
         app.vela.ui.RouteBarPref.set(appContext, on)
+        if (!on) app.vela.car.CarBridge.barStops = null
         _state.update { it.copy(routeBarEnabled = on, routeBar = if (on) it.routeBar else null) }
     }
 
@@ -1777,10 +1785,13 @@ internal class NavController(
                 .mapNotNull { app.vela.core.nav.RouteProjection.alongMeters(poly, cum, it.location) }
             val lookup = runCatching { host.roadLimitLookup(app.vela.core.nav.RouteProjection.pointAt(poly, cum, from)) }.getOrNull()
             val job = coroutineContext[Job]
-            val spans = if (lookup == null) emptyList() else runCatching {
+            // The route's own roads where they are known, so a street over a tunnel is not read.
+            val own = app.vela.ui.nav.LaneGuide.profileFor(route)
+            val spans = if (lookup == null && own == null) emptyList() else runCatching {
                 app.vela.core.nav.LimitDrops.sample(poly, cum, from, to, turns) { p ->
                     // A route swap cancels the job; the lookups left answer nothing.
-                    if (job?.isActive == false) null else lookup(p)
+                    if (job?.isActive == false) null
+                    else own?.let { o -> app.vela.core.nav.RouteProjection.alongMeters(poly, cum, p)?.let(o::roadAt) }.let { r -> if (r != null) r.kmh else lookup?.invoke(p) }
                 }
             }.getOrDefault(emptyList())
             withContext(Dispatchers.Main) {

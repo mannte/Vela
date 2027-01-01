@@ -18,6 +18,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.vela.ui.map.MapViewModel
 import app.vela.ui.settings.sections.AboutSettingsScreen
 import app.vela.ui.settings.sections.AndroidAutoSettingsScreen
+import app.vela.ui.settings.sections.MyCarSettingsScreen
+import app.vela.ui.settings.sections.RouteBarSettingsScreen
 import app.vela.ui.settings.sections.AppearanceSettingsScreen
 import app.vela.ui.settings.sections.BackupSettingsScreen
 import app.vela.ui.settings.sections.PrivacySettingsScreen
@@ -105,7 +107,13 @@ fun SettingsScreen(vm: MapViewModel, navController: androidx.navigation.NavHostC
                         SettingsSection.APPEARANCE -> AppearanceSettingsScreen(vm, onBack = toHub)
                         SettingsSection.MAP -> MapSettingsScreen(onBack = toHub, homeSet = state.home != null)
                         SettingsSection.PLACES -> PlacesSettingsScreen(onBack = toHub)
-                        SettingsSection.NAVIGATION -> NavigationSettingsScreen(vm, onBack = toHub)
+                        SettingsSection.NAVIGATION -> NavigationSettingsScreen(
+                            vm,
+                            onBack = toHub,
+                            onOpenRouteBar = { navController.navigate(SettingsSection.ROUTE_BAR.route) { launchSingleTop = true } },
+                        )
+                        SettingsSection.ROUTE_BAR -> RouteBarSettingsScreen(vm, onBack = { navController.popBackStack() })
+                        SettingsSection.MY_CAR -> MyCarSettingsScreen(onBack = toHub)
                         SettingsSection.VOICE -> VoiceSettingsScreen(vm, onBack = toHub, openLibrary = openVoiceLibrary)
                         SettingsSection.ANDROID_AUTO -> AndroidAutoSettingsScreen(onBack = toHub)
                         // Quick search buttons is a page under Search: pushed on top of it, so Back

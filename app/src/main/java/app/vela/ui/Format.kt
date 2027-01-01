@@ -55,6 +55,14 @@ fun formatDistance(meters: Double): String =
         else String.format(Locale.US, "%.1f km", meters / 1000.0)
     }
 
+/** [formatDistance] as its number and its unit, for a narrow place that stacks them. No decimal
+ *  from 10 up. */
+fun distanceParts(meters: Double): Pair<String, String> {
+    val s = formatDistance(meters)
+    val n = s.substringBeforeLast(' ')
+    return (n.toDoubleOrNull()?.takeIf { '.' in n && it >= 10.0 }?.roundToInt()?.toString() ?: n) to s.substringAfterLast(' ')
+}
+
 /** An area in the user's units: sq ft, acres, sq mi, or m², hectares, km². */
 fun formatArea(m2: Double): String =
     if (Units.imperial.value) {

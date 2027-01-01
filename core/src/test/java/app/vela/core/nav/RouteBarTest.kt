@@ -188,4 +188,36 @@ class RouteBarTest {
         assertTrue(RouteBar.build(source(RouteBar.Stop("a", 2_500.0)), traveledM = 0.0).shown(hideEmpty = true))
         assertTrue("one already passed does not", !RouteBar.build(source(RouteBar.Stop("a", 2_500.0)), traveledM = 3_000.0).shown(hideEmpty = true))
     }
+
+    @Test fun theBarIsLongerOnAHighwayAndShortInTown() {
+        fun p(vararg r: LaneProfile.RoadStretch) = LaneProfile(listOf(LaneProfile.Stretch(0.0, 50_000.0, 3, null)), roads = r.toList())
+        val way = p(
+            LaneProfile.RoadStretch(0.0, 20_000.0, LaneProfile.Road.MOTORWAY),
+            LaneProfile.RoadStretch(20_000.0, 50_000.0, LaneProfile.Road.OTHER),
+        )
+        assertEquals(RouteBar.HIGHWAY_WINDOW_M, RouteBar.windowM(way, emptyList(), 5_000.0), 0.1)
+        assertEquals("before the exit", RouteBar.WINDOW_M, RouteBar.windowM(way, emptyList(), 19_500.0), 0.1)
+        assertEquals(RouteBar.WINDOW_M, RouteBar.windowM(way, emptyList(), 30_000.0), 0.1)
+        // No region on the phone: the posted limits tell.
+        fun limit(kmh: Double) = listOf(app.vela.core.model.LimitSpan(0.0, 40_000.0, kmh))
+        assertEquals(RouteBar.HIGHWAY_WINDOW_M, RouteBar.windowM(null, limit(100.0), 1_000.0), 0.1)
+        assertEquals(RouteBar.WINDOW_M, RouteBar.windowM(null, limit(50.0), 1_000.0), 0.1)
+        assertEquals(RouteBar.WINDOW_M, RouteBar.windowM(null, emptyList(), 1_000.0), 0.1)
+    }
+
+    @Test fun theNextStopIsTheFirstOneOnTheBar() {
+        val src = RouteBar.Source(route(100_000.0), stops = listOf(RouteBar.Stop("a", 4_000.0), RouteBar.Stop("b", 21_000.0)), windowM = 30_000.0)
+        assertEquals(3_000.0, RouteBar.build(src, traveledM = 1_000.0).nextStopM!!, 0.1)
+        // Scrolled past the first: the distance from the car to the second.
+        assertEquals(20_000.0, RouteBar.build(src, traveledM = 1_000.0, aheadM = 5_000.0).nextStopM!!, 0.1)
+        assertEquals(null, RouteBar.build(src, traveledM = 1_000.0, aheadM = 25_000.0).nextStopM)
+    }
+
+    @Test fun aRowOfCamerasIsOneBadgeOnALongBar() {
+        val marks = listOf(20_000.0, 20_800.0, 21_500.0, 24_000.0).map { RouteBar.Mark.CAMERA to it }
+        fun at(windowM: Double, aheadM: Double) =
+            RouteBar.build(RouteBar.Source(route(100_000.0), marks, windowM = windowM), 0.0, aheadM).pins.size
+        assertEquals(2, at(30_000.0, 0.0))
+        assertEquals(4, at(5_000.0, 19_500.0))
+    }
 }

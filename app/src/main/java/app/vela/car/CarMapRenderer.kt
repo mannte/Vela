@@ -65,7 +65,7 @@ import kotlin.math.roundToInt
  * from the downloaded regions at street zoom it keeps the streamed source for MapLibre's cache of
  * tiles seen online, as the phone does (`BasemapPick.forCar`).
  */
-class CarMapRenderer(
+class CarMapRenderer internal constructor(
     private val carContext: CarContext,
     private val locationProvider: LocationProvider,
     private val navSession: NavSession,
@@ -74,9 +74,15 @@ class CarMapRenderer(
     private val http: okhttp3.OkHttpClient? = null,
     // The phone's road-name dictionary, for the pill's Latin names (DriveNames).
     private val voice: app.vela.core.voice.VoiceGuide? = null,
+    // The places to stop on the road ahead bar, for a drive whose phone shows none (CarBridge.barStops).
+    makeBarPlaces: ((CoroutineScope, () -> Unit) -> app.vela.ui.map.RouteBarPlaces)? = null,
 ) : SurfaceCallback {
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate)
+    private val barPlaces = makeBarPlaces?.invoke(scope) { requestRender() }
+
+    /** The lanes drawn on the car's map (SPEC 10.2, Lanes ahead). */
+    internal val laneBand = CarLaneBand()
     private var collectJob: Job? = null
 
     // The live map while it owns the surface; null while snapshots draw it.
@@ -204,24 +210,6 @@ class CarMapRenderer(
         private val ROAD_TEXT_DAY = Color.parseColor("#202124")
         val LIMIT_INK = Color.parseColor("#111111")
         val LIMIT_OVER = Color.parseColor("#e8514a") // the phone's over-the-limit red
-        private val COLOR_CAMERA = Color.parseColor("#8E24AA")
-        private val COLOR_CROSSING = Color.parseColor("#37474F")
-        private val COLOR_HUMP = Color.parseColor("#FFA000")
-        private val COLOR_LIMIT_DROP = Color.parseColor("#D32F2F")
-        private val COLOR_CONGESTION_SEVERE = Color.parseColor("#9C1C1C")
-        private val COLOR_CONGESTION_HEAVY = Color.parseColor("#D93025")
-        private val COLOR_CONGESTION_MODERATE = Color.parseColor("#F9AB00")
-        private val COLOR_RB_LABEL_BG_NIGHT = Color.parseColor("#d91b1f2b")
-        private val COLOR_RB_LABEL_BG_DAY = Color.parseColor("#d9ffffff")
-        private val COLOR_RB_INK_NIGHT = Color.parseColor("#e8eaed")
-        private val COLOR_RB_INK_DAY = Color.parseColor("#202124")
-        private val COLOR_RB_TRACK_NIGHT = Color.parseColor("#e62b3142")
-        private val COLOR_RB_TRACK_DAY = Color.parseColor("#e6e1e5eb")
-        private val COLOR_RB_TRACK_EDGE_NIGHT = Color.parseColor("#66ffffff")
-        private val COLOR_RB_TRACK_EDGE_DAY = Color.parseColor("#44000000")
-        private val COLOR_RB_PUCK_NIGHT = Color.parseColor("#1b1f2b")
-        private val COLOR_RB_PUCK_EDGE_NIGHT = Color.parseColor("#55ffffff")
-        private val COLOR_RB_PUCK_EDGE_DAY = Color.parseColor("#33000000")
         val WORLD_CENTER = LatLng(20.0, 0.0)
         const val WORLD_ZOOM = 1.5
         const val TICK_MS = 70L      // render-loop cadence (snapshots gate the real fps below this)
@@ -660,7 +648,7 @@ class CarMapRenderer(
      *  "System" choice defers to the car's own day/night. A driver who set Vela to dark got a
      *  light car map because the head unit said day (user 2026-09-22); Google's app follows the
      *  car, but Vela has a theme setting and the car is one more screen it applies to. */
-    private fun isNight(): Boolean {
+    internal fun isNight(): Boolean {
         // A look Vela does not paint is as dark as it comes, as on the phone, also when the bundled
         // Liberty stands in for it offline. The look the loaded style was planned for: a look
         // picked a moment ago does not repaint the old style before the new one loads.
@@ -755,14 +743,18 @@ class CarMapRenderer(
                 // Read in a free drive too ([signMoving]), so the sign shows beside the car's lists
                 // while the car moves.
                 speedLimitKmh = if ((navigating() || driveScreen || signMoving) && app.vela.ui.SpeedDisplay.on.value) // hidden: no lookup either
-                    CarRoadLimit.at(here)
+                    CarRoadLimit.at(here, app.vela.ui.nav.LaneGuide.roadUnder(navSession.state.value))
                 else null
                 // The route's lights, signs and cameras: the phone controller's through CarBridge, or
                 // loaded here once a second for a drive no phone controller serves (ensureCarCorridor).
                 val drive = navSession.state.value
                 val driveRoute = drive.route
-                if (drive.navigating && driveRoute != null) ensureCarCorridor(driveRoute)
+                if (drive.navigating && driveRoute != null) {
+                    ensureCarCorridor(driveRoute)
+                    CarRoadLimit.engine?.takeIf { navSession.travelMode == app.vela.core.model.TravelMode.DRIVE }?.let { app.vela.ui.nav.LaneGuide.ensure(driveRoute, scope, it) }
+                }
                 else if (carCorridorActiveKey != null || barPoly != null) clearCarCorridor()
+                laneBand.update(drive, speedMps, navSession.travelMode, on = app.vela.ui.CarLanes.on.value)
                 // The arrow's heading (the ticker eases toward this, so it never snap-rotates):
                 //  1. Moving with a TRUSTWORTHY GPS course (trustCourse above) → the actual travel
                 //     direction (what the phone nav uses; correct even when off-route), or with no
@@ -833,7 +825,7 @@ class CarMapRenderer(
         if (abs(dc) > 0.3) { if (dt > 0.0) { camBearing = normalizeAngle(camBearing + dc * CarLiveMath.ease(CAM_BEARING_EASE, dt)); moved = true } }
         else if (dc != 0.0) { camBearing = camTarget; moved = true }
         // Zoomed out to a far turn the camera lies flatter, as the phone's does.
-        val tiltTarget = if (headingUp()) app.vela.ui.map.NavFraming.tiltAt(zoomTarget, CarFraming.NAV_TILT_DEG) else 0.0
+        val tiltTarget = if (headingUp()) app.vela.ui.map.NavFraming.tiltAt(zoomTarget, if (laneBand.drawing != null) laneBand.tiltDeg else CarFraming.NAV_TILT_DEG) else 0.0
         if (abs(tiltTarget - tilt) > 0.05) { if (dt > 0.0) { tilt += (tiltTarget - tilt) * CarLiveMath.ease(TILT_EASE, dt); moved = true } }
         else if (tilt != tiltTarget) { tilt = tiltTarget; moved = true }
         if (abs(zoomTarget - zoom) > 0.004 && dt > 0.0) { zoom += (zoomTarget - zoom) * CarLiveMath.ease(ZOOM_EASE, dt); moved = true }
@@ -1440,7 +1432,17 @@ class CarMapRenderer(
     @Volatile private var stable: Rect? = null
 
     /** Where the corner pieces go: [CarLiveMath.cornerArea] of the host's areas. */
-    private fun safeArea(): Rect {
+    private fun safeArea(): Rect = hostSafeArea().apply {
+        val bar = barTakes()
+        if (bar > 0) right = minOf(right, hostArea().right - bar)
+    }
+
+    /** What the road ahead bar takes off the map's right edge, px: the arrow is centered and the
+     *  speed corner is placed in what is left. 0 with the bar on the left or off. */
+    private fun barTakes(): Int = if (navigating() && !overview) barRightPx else 0
+    private var barRightPx = 0
+
+    private fun hostSafeArea(): Rect {
         fun Rect?.arr() = this?.let { intArrayOf(it.left, it.top, it.right, it.bottom) }
         val a = CarLiveMath.cornerArea(visible.arr(), stable.arr(), width, height)
         return Rect(a[0], a[1], a[2], a[3])
@@ -1461,9 +1463,12 @@ class CarMapRenderer(
         return creditBox
     }
 
-    /** The part of the surface the map is framed in: the host's visible area, else all of it. */
-    private fun framingArea(): Rect =
-        visible?.takeIf { !it.isEmpty && it.width() > 0 && it.height() > 0 } ?: Rect(0, 0, width, height)
+    /** The part of the surface the map is framed in: the host's visible area, else all of it,
+     *  less the road ahead bar on its right. */
+    private fun framingArea(): Rect = hostArea().apply { right -= barTakes() }
+
+    private fun hostArea(): Rect =
+        visible?.takeIf { !it.isEmpty && it.width() > 0 && it.height() > 0 }?.let(::Rect) ?: Rect(0, 0, width, height)
 
     /** The arrow's row in a heading-up view of [vis] ([CarLiveMath.puckRowY]): in a drive with the
      *  road pill on, raised to leave the pill room under the arrow's square, down to the corner
@@ -1557,7 +1562,13 @@ class CarMapRenderer(
      * the phone's "Turn toward the next turn" is off.
      */
     private fun followZoom(nav: Boolean): Double {
-        val speed = navZoom()
+        val lanes = nav && laneBand.drawing != null
+        val speed = navZoom() + if (lanes) laneBand.zoomStep else 0.0
+        val out = turnFramed(nav, speed)
+        return if (lanes) CarFraming.bandZoom(out, 0.0) else out
+    }
+
+    private fun turnFramed(nav: Boolean, speed: Double): Double {
         val from = puck
         val st = navSession.state.value
         if (!nav || from == null || !app.vela.ui.ZoomToTurn.on.value || !headingUp()) { turnYaw = 0.0; return speed }
@@ -2393,11 +2404,18 @@ class CarMapRenderer(
     private val puckBox = RectF()
     private var puckDrawn = false
 
+    /** From the speed corner to the map's edge, or to the road ahead bar beside it. */
+    private fun cornerMargin() = if (barTakes() > 0) 8f else 27f
+
+    /** The sign stands over the speed badge this frame, a narrower corner for the road pill. */
+    private var speedStacked = false
+
     /** Bottom-right current-speed badge (km/h or mph per the user's units), plus the posted limit
      *  to its left when it is known: the US "SPEED LIMIT" sign in miles, the round red-ring sign
      *  in kilometers, the same choice the phone makes. The number turns red past the limit. Drawn
      *  after the arrow, and kept clear of it: where the corner would touch the arrow (a short or
-     *  narrow map with the arrow low and to the right), it moves up above the arrow. During a drive
+     *  narrow map with the arrow low and to the right), the sign goes over the badge, and where that
+     *  touches it too they move up above the arrow. During a drive
      *  with "Show upcoming speed limit changes" on, the next change and its distance sit left of
      *  the sign ([drawUpcoming]). */
     private fun drawSpeed(canvas: Canvas) {
@@ -2425,20 +2443,31 @@ class CarMapRenderer(
         val rectSign = app.vela.core.nav.RegionRules.rectangleSpeedSign(app.vela.ui.Units.region, imperial)
         val hw = if (rectSign) 34f * k else 42f * k // the sign's half width and half height
         val hh = if (rectSign) 44f * k else 42f * k
-        val cx = vis.right - rad - 27f * k
-        val lx = if (badge) cx - rad - 14f * k - hw else vis.right - 27f * k - hw
+        val margin = cornerMargin() * k
+        val cx = vis.right - rad - margin
+        var lx = if (badge) cx - rad - 14f * k - hw else vis.right - margin - hw
         // The next limit change, left of the sign, widens the corner and reaches its bottom.
         val up = upcomingShown(limit, imperial)
-        val half = maxOf(if (badge) rad else 0f, if (limit != null) hh else 0f, if (up != null) 44f * k else 0f)
-        val left = if (limit != null) lx - hw - (if (up != null) UPCOMING_W * k else 0f) else cx - rad
+        var half = maxOf(if (badge) rad else 0f, if (limit != null) hh else 0f, if (up != null) 44f * k else 0f)
+        var left = if (limit != null) lx - hw - (if (up != null) UPCOMING_W * k else 0f) else cx - rad
         var cy = vis.bottom - rad - 33f * k
         val gap = 8f * k
-        if (puckDrawn && left < puckBox.right + gap && vis.right > puckBox.left - gap &&
+        fun onArrow() = puckDrawn && left < puckBox.right + gap && vis.right > puckBox.left - gap &&
             cy + half > puckBox.top - gap && cy - half < puckBox.bottom + gap
-        ) cy = maxOf(vis.top + half + 13f * k, puckBox.top - gap - half)
+        // No room beside the arrow: the sign goes over the badge, as on the phone, off the road ahead.
+        val stacked = badge && limit != null && onArrow()
+        speedStacked = stacked
+        if (stacked) {
+            lx = cx
+            left = cx - maxOf(rad, hw) - (if (up != null) UPCOMING_W * k else 0f)
+            half = rad + hh + gap / 2f
+            cy = vis.bottom - 33f * k - half
+        }
+        if (onArrow()) cy = maxOf(vis.top + half + 13f * k, puckBox.top - gap - half)
         // Off the credit too, which is drawn last in the bottom left of the same area.
         val right = if (badge) cx + rad else lx + hw
         cy = minOf(cy, CarLiveMath.clearOfCredit(left, cy - half, right, cy + half, placeCredit(), gap) - half)
+        if (stacked) cy += half - rad
         if (badge) {
             speedRect.set(cx - rad, cy - rad, cx + rad, cy + rad)
             canvas.drawRoundRect(speedRect, 20f * k, 20f * k, badgeBg)
@@ -2446,6 +2475,7 @@ class CarMapRenderer(
             canvas.drawText(unit, cx, cy + 30f * k, badgeUnit)
         }
         if (limit == null) return
+        if (stacked) cy -= rad + gap + hh
         limitNum.color = if (v > limit + (if (imperial) 3 else 5)) LIMIT_OVER else LIMIT_INK
         if (rectSign) {
             speedRect.set(lx - hw, cy - hh, lx + hw, cy + hh)
@@ -2513,8 +2543,8 @@ class CarMapRenderer(
     /** The road you are on, in a pill centered on the bottom of [safeArea], level with the speed
      *  badge and under the arrow, as Google's car map and the phone's pill name it ([CarRoadName]).
      *  The turn card names the next turn. Off with the phone's "Road name" set to off. A long name
-     *  is cut to the room between the speed corner and its mirror on the left. A route number can
-     *  extend into that mirror to stay whole. Where the pill would touch the arrow's square (a
+     *  moves off center to the left to stay whole, and is cut to the room left of the speed corner.
+     *  Where the pill would touch the arrow's square (a
      *  short screen, the arrow low and centered), it drops to clear it, down to [PILL_MIN] off the
      *  bottom; in a drive the arrow's row leaves it [PILL_LOW] ([puckRowY]). Where it still does
      *  not fit and would touch the drawn arrow, it moves to the side of the arrow with more room,
@@ -2533,15 +2563,16 @@ class CarMapRenderer(
         val imperial = app.vela.ui.Units.imperial.value
         val limit = speedLimitKmh?.let { (if (imperial) it / 1.609344 else it).roundToInt() }?.takeIf { it > 0 }
         val upcoming = app.vela.ui.SpeedDisplay.on.value && upcomingShown(limit, imperial) != null
-        val reserve = (227f + if (upcoming) UPCOMING_W else 0f) * glanceScale()
-        val room = vis.width() - 2f * reserve - 2f * padX
-        if (room < 60f * k) return
+        val badge = if (app.vela.ui.CarSpeed.on.value && !speedStacked) 106f else if (speedStacked) 8f else 0f
+        val reserve = (94f + cornerMargin() + badge + if (upcoming) UPCOMING_W else 0f) * glanceScale()
         val minX = vis.left + 27f * k
         val maxX = vis.right - reserve
+        val room = maxX - minX - 2f * padX
+        if (room < 60f * k) return
         fun fit(nameRoom: Float, refRoom: Float) = road.fit(nameRoom, refRoom, roadText::measureText) {
             android.text.TextUtils.ellipsize(road.text, roadText, nameRoom, android.text.TextUtils.TruncateAt.END).toString()
         }
-        var text = fit(room, maxX - minX - 2f * padX) ?: return
+        var text = fit(room, room) ?: return
         var w = roadText.measureText(text) + 2f * padX
         val h = PILL_H * k
         var cx = minOf(vis.exactCenterX(), maxX - w / 2f)
@@ -2767,6 +2798,11 @@ class CarMapRenderer(
         carRouteBarTotalM = null
         barModelRoute = null
         carRouteBarModel = null
+        barPlaces?.clear()
+        barAheadM = 0.0
+        laneBand.clear()
+        // The phone's screen drops the lanes of its own drive; with no phone screen nothing else would.
+        if (!CarBridge.phoneNav) CarRoadLimit.engine?.let { app.vela.ui.nav.LaneGuide.ensure(null, scope, it) }
     }
 
     /** Populate local fallback corridor controls and speed cameras when a drive runs on Android
@@ -2924,22 +2960,19 @@ class CarMapRenderer(
     private var barModelStep = -1
     private var barModelMarks: Any? = null
     private var barModelDrops: Any? = null
+    private var barModelShow: app.vela.core.nav.RouteBar.Show? = null
     private var carRouteBarModel: app.vela.core.nav.RouteBar.Model? = null
-    private val routeBarTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val routeBarStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val routeBarLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
-    }
-    private val routeBarLimitTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK
-        textAlign = Paint.Align.CENTER
-        isFakeBoldText = true
-    }
-    private val routeBarRect = RectF()
-    private val routeBarPath = Path()
-    private val routeBarLensPath = Path()
-    private val routeBarTriPath = Path()
+    private var barModelStops: Any? = null
+    private var barModelAhead = 0.0
+    private val routeBar by lazy { CarRouteBar(lightGlyph, stopGlyph) }
+
+    // How far past the car the driver has paged the bar, and when it was last touched.
+    private var barAheadM = 0.0
+    private var barTouchMs = 0L
+
+    /** Called with a stop's id when its badge on the bar is tapped; null while the drive's screen
+     *  is not on top. */
+    var onBarStop: ((String) -> Unit)? = null
 
     private fun carLimitDrops(route: Route): List<app.vela.core.nav.LimitDrops.Drop> {
         val (poly, drops) = app.vela.car.CarBridge.limitDrops.value
@@ -2997,187 +3030,98 @@ class CarMapRenderer(
     /** The road-ahead bar during a drive, with "Road ahead bar" and its car switch on, out of the
      *  overview: on the snapshots and over the live map alike. */
     private fun drawRouteBarIfOn(canvas: Canvas, state: NavSession.State) {
-        if (!state.navigating || overview || !app.vela.ui.RouteBarPref.carOn.value) return
-        runCatching { drawRouteBar(canvas) }
+        val was = barRightPx
+        barRightPx = 0
+        if (!state.navigating || overview || !app.vela.ui.RouteBarPref.carOn.value) { routeBar.hide(); return }
+        runCatching { drawRouteBar(canvas) }.onFailure { routeBar.hide(); android.util.Log.w("VelaCar", "road ahead bar: not drawn", it) }
+        if (barRightPx != was) requestRender()
     }
 
-    /** The road-ahead bar along the left edge of the corner area: traffic congestion bands, traffic
-     *  lights and stop signs on the track, and round icon badges for cameras, rail crossings, humps
-     *  and sharp limit drops. */
-    private fun drawRouteBar(canvas: Canvas) {
+    /** All the bar shows of the drive's route, and how far along it the car is. */
+    private fun barSource(): Pair<app.vela.core.nav.RouteBar.Source, Double>? {
         val st = navSession.state.value
-        val route = st.route ?: return
-        if (route.polyline.size < 2) return
-        ensureRouteBarMarks(route)
-        val marks = carRouteBarMarks
-        val drops = carLimitDrops(route)
-        val totalM = carRouteBarTotalM
-        val step = (st.nav.traveledM / 5.0).toInt()
+        val route = st.route?.takeIf { st.navigating && it.polyline.size >= 2 } ?: return null
+        val carM = st.nav.traveledM
+        val windowM = app.vela.ui.nav.LaneGuide.barWindowM(route, route.limitSpans, carM)
+        val bridged = CarBridge.barStops?.takeIf { it.poly === route.polyline || it.poly == route.polyline }
+        // Stops are for a drive, as on the phone.
+        if (bridged == null && navSession.travelMode == app.vela.core.model.TravelMode.DRIVE) barPlaces?.want(route, carM, barAheadM, windowM)
+        val stops = bridged?.stops ?: barPlaces?.stops.orEmpty()
+        return app.vela.core.nav.RouteBar.Source(route, carRouteBarMarks, carRouteBarTotalM, carLimitDrops(route), stops, app.vela.ui.RouteBarPref.show(), windowM) to carM
+    }
+
+    /** A place to stop ahead, [aheadM] meters along the road from the car. */
+    class StopAhead(val stop: app.vela.core.nav.RouteBar.Stop, val place: app.vela.core.model.Place, val aheadM: Double)
+
+    private fun ahead(stop: app.vela.core.nav.RouteBar.Stop, carM: Double): StopAhead? =
+        (CarBridge.barStops?.find?.invoke(stop.id) ?: barPlaces?.place(stop.id))?.let { StopAhead(stop, it, stop.atM - carM) }
+
+    /** The next [max] places to stop along the drive. */
+    fun stopsAhead(max: Int): List<StopAhead> {
+        val (src, carM) = barSource() ?: return emptyList()
+        return src.stops.asSequence().filter { it.atM > carM }.sortedBy { it.atM }.mapNotNull { ahead(it, carM) }.take(max).toList()
+    }
+
+    /** The place to stop [id], null once the car is past it. */
+    fun stopAhead(id: String): StopAhead? {
+        val (src, carM) = barSource() ?: return null
+        return src.stops.firstOrNull { it.id == id && it.atM > carM }?.let { ahead(it, carM) }
+    }
+
+    /** [p] with its fuel price, as the phone's card looks it up. */
+    suspend fun withFuelPrice(p: app.vela.core.model.Place): app.vela.core.model.Place {
+        val found = barPlaces?.priced(p) ?: p
+        return http?.let { app.vela.ui.map.UkFuelPrices.fill(carContext, it, listOf(found)).firstOrNull() } ?: found
+    }
+
+    /** A tap on the surface (car API 5): on the bar a place to stop opens, the arrow goes back to
+     *  the car, and anywhere else shows the road further on. The host hands over drags without
+     *  saying where they are, so those stay the map's. */
+    override fun onClick(x: Float, y: Float) {
+        val tap = routeBar.hit(x, y) ?: return
+        barTouchMs = android.os.SystemClock.uptimeMillis()
+        when (tap) {
+            is CarRouteBar.Tap.Stop -> onBarStop?.invoke(tap.id)
+            CarRouteBar.Tap.Back -> barAheadM = 0.0
+            CarRouteBar.Tap.Further -> barSource()?.let { (src, carM) -> barAheadM = CarFraming.barFurther(barAheadM, src.windowM, src.maxAheadM(carM)) }
+        }
+        requestRender()
+    }
+
+    /** The road-ahead bar ([CarRouteBar]) along the right edge of the corner area, or the left one
+     *  in the narrow part of a split screen ([CarFraming.barOnRight]). */
+    private fun drawRouteBar(canvas: Canvas) {
+        navSession.state.value.route?.let(::ensureRouteBarMarks)
+        // Looked ahead with a tap, the bar comes back to the car by itself, as on the phone.
+        if (barAheadM > 0.0 && android.os.SystemClock.uptimeMillis() - barTouchMs > app.vela.ui.nav.NavRouteBar.BACK_MS) barAheadM = 0.0
+        val (src, carM) = barSource() ?: run { routeBar.hide(); return }
+        val step = (carM / 5.0).toInt()
         val held = carRouteBarModel
-        val model = if (held != null && route === barModelRoute && step == barModelStep && marks === barModelMarks && drops === barModelDrops) held
-        else app.vela.core.nav.RouteBar.build(route, st.nav.traveledM, marks, totalM = totalM, limitDrops = drops).also {
-            barModelRoute = route; barModelStep = step; barModelMarks = marks; barModelDrops = drops; carRouteBarModel = it
+        val model = if (held != null && src.route === barModelRoute && step == barModelStep && src.marks === barModelMarks && src.limitDrops === barModelDrops &&
+            src.show == barModelShow && src.stops === barModelStops && barAheadM == barModelAhead && src.windowM == held.source?.windowM
+        ) held
+        else app.vela.core.nav.RouteBar.build(src, carM, barAheadM).also {
+            barModelShow = src.show; barModelStops = src.stops; barModelAhead = barAheadM
+            barModelRoute = src.route; barModelStep = step; barModelMarks = src.marks; barModelDrops = src.limitDrops; carRouteBarModel = it
         }
         // As on the phone: a bar the driver turned on stays up unless "Hide when nothing is ahead".
-        if (!model.shown(app.vela.ui.RouteBarPref.hideEmpty.value)) return
-
-        val vis = safeArea()
-        // The overlay scale ([CarScale]) over its 160 dpi value: the sizes below are at 160 dpi.
+        if (barAheadM == 0.0 && !model.shown(app.vela.ui.RouteBarPref.hideEmpty.value)) { routeBar.hide(); return }
+        val vis = hostSafeArea()
+        // The overlay scale ([CarScale]) over its 160 dpi value: the bar's sizes are at 160 dpi.
         val k = scale() / CarScale.UNIT
-
-        val trackColW = 28f * k
-        val trackW = 9f * k
-        val badgeD = 28f * k
-        val badgeR = badgeD * 0.5f
-        val miniH = 18f * k
-        // Inside the corner area, beside the host's cards: no card covers it there, whatever
+        // Inside the corner area, clear of the host's cards: no card covers it there, whatever
         // height the turn card grows to ([CarFraming.routeBarBounds]).
-        val leftX = vis.left + 12f * k
-        val (topY, botY) = CarFraming.routeBarBounds(vis.top.toFloat(), vis.bottom.toFloat(), k) ?: return
-        val trackCx = leftX + trackColW * 0.5f
-        val badgeCx = leftX + trackColW + 3f * k + badgeR
-
-        val labelOffset = if (model.reachesDestination) 0f else 22f * k
-        val trackTop = topY + labelOffset + badgeR
-        val trackBot = botY - badgeR
-        val trackH = (trackBot - trackTop).coerceAtLeast(1f)
-        fun yAt(f: Double): Float = trackBot - (f.toFloat() * trackH)
-
-        val night = isNight()
-        if (!model.reachesDestination) {
-            val distText = app.vela.ui.formatDistance(model.spanM)
-            routeBarLabelPaint.textSize = 13f * k
-            val tw = routeBarLabelPaint.measureText(distText)
-            val padX = 6f * k
-            val pillW = tw + 2f * padX
-            val pillLeft = (trackCx - pillW * 0.5f).coerceAtLeast(vis.left + 4f * k)
-            val pillCx = pillLeft + pillW * 0.5f
-            val cy = topY + 12f * k
-            routeBarTrackPaint.color = if (night) COLOR_RB_LABEL_BG_NIGHT else COLOR_RB_LABEL_BG_DAY
-            routeBarRect.set(pillLeft, cy - 10f * k, pillLeft + pillW, cy + 6f * k)
-            canvas.drawRoundRect(routeBarRect, 7f * k, 7f * k, routeBarTrackPaint)
-            routeBarLabelPaint.color = if (night) COLOR_RB_INK_NIGHT else COLOR_RB_INK_DAY
-            canvas.drawText(distText, pillCx, cy + 2f * k, routeBarLabelPaint)
-        }
-
-        val halfT = trackW * 0.5f
-        routeBarRect.set(trackCx - halfT, trackTop, trackCx + halfT, trackBot)
-        routeBarTrackPaint.color = if (night) COLOR_RB_TRACK_NIGHT else COLOR_RB_TRACK_DAY
-        canvas.drawRoundRect(routeBarRect, halfT, halfT, routeBarTrackPaint)
-        routeBarStrokePaint.color = if (night) COLOR_RB_TRACK_EDGE_NIGHT else COLOR_RB_TRACK_EDGE_DAY
-        routeBarStrokePaint.strokeWidth = 1.2f * k
-        canvas.drawRoundRect(routeBarRect, halfT, halfT, routeBarStrokePaint)
-
-        for (b in model.bands) {
-            val yTop = yAt(b.to)
-            val yBot = maxOf(yAt(b.from), yTop + trackW)
-            routeBarTrackPaint.color = when {
-                b.level >= 3 -> COLOR_CONGESTION_SEVERE
-                b.level == 2 -> COLOR_CONGESTION_HEAVY
-                else -> COLOR_CONGESTION_MODERATE
-            }
-            routeBarRect.set(trackCx - halfT, yTop, trackCx + halfT, yBot)
-            canvas.drawRoundRect(routeBarRect, halfT, halfT, routeBarTrackPaint)
-        }
-
-        val imperial = app.vela.ui.Units.imperial.value
-        for (p in model.pins) {
-            val py = yAt(p.at).coerceIn(trackTop, trackBot)
-            when (p.kind) {
-                app.vela.core.nav.RouteBar.Mark.SIGNAL -> {
-                    val bmp = lightGlyph
-                    val h = miniH
-                    val w = h * bmp.width / bmp.height
-                    glyphRect.set(trackCx - w * 0.5f, py - h * 0.5f, trackCx + w * 0.5f, py + h * 0.5f)
-                    canvas.drawBitmap(bmp, null, glyphRect, glyphBlit)
-                }
-                app.vela.core.nav.RouteBar.Mark.STOP -> {
-                    val bmp = stopGlyph
-                    val h = miniH
-                    glyphRect.set(trackCx - h * 0.5f, py - h * 0.5f, trackCx + h * 0.5f, py + h * 0.5f)
-                    canvas.drawBitmap(bmp, null, glyphRect, glyphBlit)
-                }
-                app.vela.core.nav.RouteBar.Mark.LIMIT_DROP -> {
-                    val limitNum = app.vela.ui.formatSpeedLimit(p.limitKmh ?: 0.0).first.toString()
-                    routeBarTrackPaint.color = Color.WHITE
-                    routeBarStrokePaint.color = if (imperial) Color.BLACK else COLOR_LIMIT_DROP
-                    routeBarStrokePaint.strokeWidth = (if (imperial) 2.2f else 3.2f) * k
-                    if (imperial) {
-                        val cr = 4f * k
-                        routeBarRect.set(badgeCx - badgeR, py - badgeR, badgeCx + badgeR, py + badgeR)
-                        canvas.drawRoundRect(routeBarRect, cr, cr, routeBarTrackPaint)
-                        canvas.drawRoundRect(routeBarRect, cr, cr, routeBarStrokePaint)
-                    } else {
-                        canvas.drawCircle(badgeCx, py, badgeR, routeBarTrackPaint)
-                        canvas.drawCircle(badgeCx, py, badgeR, routeBarStrokePaint)
-                    }
-                    routeBarLimitTextPaint.textSize = 11f * k
-                    val fm = routeBarLimitTextPaint.fontMetrics
-                    canvas.drawText(limitNum, badgeCx, py - (fm.ascent + fm.descent) * 0.5f, routeBarLimitTextPaint)
-                }
-                else -> {
-                    routeBarTrackPaint.color = when (p.kind) {
-                        app.vela.core.nav.RouteBar.Mark.CAMERA -> COLOR_CAMERA
-                        app.vela.core.nav.RouteBar.Mark.RAIL_CROSSING -> COLOR_CROSSING
-                        else -> COLOR_HUMP
-                    }
-                    canvas.drawCircle(badgeCx, py, badgeR, routeBarTrackPaint)
-                    routeBarStrokePaint.color = Color.WHITE
-                    routeBarStrokePaint.strokeWidth = 1.5f * k
-                    canvas.drawCircle(badgeCx, py, badgeR, routeBarStrokePaint)
-                    drawRouteBarBadgeGlyph(canvas, p.kind, badgeCx, py, badgeR * 0.52f)
-                }
-            }
-        }
-
-        routeBarTrackPaint.color = if (night) COLOR_RB_PUCK_NIGHT else Color.WHITE
-        canvas.drawCircle(trackCx, trackBot, badgeR, routeBarTrackPaint)
-        routeBarStrokePaint.color = if (night) COLOR_RB_PUCK_EDGE_NIGHT else COLOR_RB_PUCK_EDGE_DAY
-        routeBarStrokePaint.strokeWidth = 1.5f * k
-        canvas.drawCircle(trackCx, trackBot, badgeR, routeBarStrokePaint)
-        val ar = badgeR * 0.48f
-        routeBarPath.reset()
-        routeBarPath.moveTo(trackCx, trackBot - ar)
-        routeBarPath.lineTo(trackCx + ar * 0.78f, trackBot + ar * 0.85f)
-        routeBarPath.lineTo(trackCx, trackBot + ar * 0.42f)
-        routeBarPath.lineTo(trackCx - ar * 0.78f, trackBot + ar * 0.85f)
-        routeBarPath.close()
-        routeBarTrackPaint.color = if (night) Color.WHITE else COLOR_RB_INK_DAY
-        canvas.drawPath(routeBarPath, routeBarTrackPaint)
-    }
-
-    private fun drawRouteBarBadgeGlyph(canvas: Canvas, kind: app.vela.core.nav.RouteBar.Mark, cx: Float, cy: Float, r: Float) {
-        routeBarTrackPaint.color = Color.WHITE
-        when (kind) {
-            app.vela.core.nav.RouteBar.Mark.CAMERA -> {
-                val bw = r * 0.75f
-                val bh = r * 0.52f
-                routeBarRect.set(cx - bw, cy - bh, cx + bw * 0.35f, cy + bh)
-                canvas.drawRoundRect(routeBarRect, r * 0.2f, r * 0.2f, routeBarTrackPaint)
-                routeBarLensPath.reset()
-                routeBarLensPath.moveTo(cx + bw * 0.35f, cy)
-                routeBarLensPath.lineTo(cx + bw, cy - bh * 0.8f)
-                routeBarLensPath.lineTo(cx + bw, cy + bh * 0.8f)
-                routeBarLensPath.close()
-                canvas.drawPath(routeBarLensPath, routeBarTrackPaint)
-            }
-            app.vela.core.nav.RouteBar.Mark.RAIL_CROSSING -> {
-                routeBarStrokePaint.color = Color.WHITE
-                routeBarStrokePaint.strokeWidth = r * 0.32f
-                routeBarStrokePaint.strokeCap = Paint.Cap.ROUND
-                canvas.drawLine(cx - r * 0.75f, cy - r * 0.75f, cx + r * 0.75f, cy + r * 0.75f, routeBarStrokePaint)
-                canvas.drawLine(cx + r * 0.75f, cy - r * 0.75f, cx - r * 0.75f, cy + r * 0.75f, routeBarStrokePaint)
-                routeBarStrokePaint.strokeCap = Paint.Cap.BUTT
-            }
-            else -> {
-                routeBarTriPath.reset()
-                routeBarTriPath.moveTo(cx, cy - r * 0.85f)
-                routeBarTriPath.lineTo(cx + r * 0.85f, cy + r * 0.75f)
-                routeBarTriPath.lineTo(cx - r * 0.85f, cy + r * 0.75f)
-                routeBarTriPath.close()
-                canvas.drawPath(routeBarTriPath, routeBarTrackPaint)
-            }
-        }
+        val (topY, botY) = CarFraming.routeBarBounds(vis.top.toFloat(), vis.bottom.toFloat(), k) ?: run { routeBar.hide(); return }
+        // On the right it goes to the edge of what is visible now: the stable area keeps the room of
+        // the map buttons free while they are hidden.
+        val free = hostArea()
+        val onRight = CarFraming.barOnRight(free.width().toFloat(), free.bottom.toFloat(), height.toFloat(), carContext.resources.displayMetrics.density)
+        if (onRight) barRightPx = ((12f + CarRouteBar.WIDTH) * k).toInt()
+        routeBar.draw(
+            canvas, model, if (onRight) free.right - (12f + CarRouteBar.WIDTH) * k else vis.left + 12f * k, topY, botY, k, isNight(),
+            app.vela.core.nav.RegionRules.rectangleSpeedSign(app.vela.ui.Units.region, app.vela.ui.Units.imperial.value),
+            onRight,
+        )
     }
 
     private fun frameRoute(route: Route?) {

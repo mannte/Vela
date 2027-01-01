@@ -2,7 +2,7 @@
 
 ## What you see
 
-Settings opens over the map as a list of fourteen pages with a search field above it.
+Settings opens over the map as a list of fifteen pages with a search field above it.
 
 - Appearance: the theme, with Material You colors, "AMOLED black for dark" and "Day and night
   while navigating" under it; the map's own light or dark, map look (the Vela look on Liberty,
@@ -19,12 +19,14 @@ Settings opens over the map as a list of fourteen pages with a search field abov
   names show, what a place page loads.
 - Navigation: the screen during a drive (kept on, over the lock screen, woken before turns),
   route picker, tolls (a transponder, a warning before a route with tolls), turn arrows,
-  road-ahead bar, the written directions on the turn card, the arrow, the road name and the
+  road-ahead bar (a page of its own, with what it shows), the written directions on the turn card, the arrow, the road name and the
   route line's thickness, speed limit (and upcoming speed limit changes) and its warnings (over
   the limit, a sharp drop ahead), road numbers first, map keys,
   faster routes taken automatically (the least saving, and whether smaller ones are still
   offered), what a link from another app does, bridge openings, cameras
   ([chapter 3](03-cameras.md)) and FreeFused ([chapter 4](04-navigation.md)).
+- My car: what you drive and its fuel or plugs, the question of the first run
+  ([chapter 11](11-drive-chrome.md#the-road-ahead-bar)).
 - Voice: spoken directions, street names, the voice library, speed and volume, and whether the
   voice plays over Bluetooth.
 - Android Auto: "Car screen", the switches that change only the car screen (lane guidance, the

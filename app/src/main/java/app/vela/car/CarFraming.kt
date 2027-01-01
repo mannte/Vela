@@ -22,6 +22,13 @@ internal object CarFraming {
 
     fun navZoom(kmh: Double): Double = ZOOM_NEAR - (kmh / ZOOM_FAR_KMH).coerceIn(0.0, 1.0) * (ZOOM_NEAR - ZOOM_FAR)
 
+    /** The following [zoom] while the lane band shows, [step] levels in or out (`LaneAhead.zoomStep`),
+     *  never so far out that the map fades the band. */
+    fun bandZoom(zoom: Double, step: Double): Double = maxOf(zoom + step, BAND_ZOOM_MIN)
+
+    /** The lane band is full from here up (`LaneBandLayer.MIN_ZOOM` and its fade). */
+    const val BAND_ZOOM_MIN = 15.7
+
     /** The camera's distance to the point it looks at, in pixels of a surface [heightPx] tall. */
     fun cameraDistancePx(heightPx: Double): Double = 0.5 * heightPx / tan(FOV_RAD / 2.0)
 
@@ -110,10 +117,23 @@ internal object CarFraming {
         val availH = botAvail - topAvail
         val minH = 100f * k
         if (availH < minH) return null
-        val barH = (availH * 0.78f).coerceIn(minH, 320f * k)
+        val barH = (availH * 0.94f).coerceIn(minH, 440f * k)
         val topY = topAvail + (availH - barH) * 0.5f
         return topY to (topY + barH)
     }
+
+    /** Whether the road ahead bar goes on the map's right edge, as on the phone in landscape: with the
+     *  host's cards beside the map the left edge is the middle of the screen. In the narrow part of a
+     *  split screen the cards are above and under the map, and the bar is on the left as in portrait.
+     *  The width alone does not tell the two apart (386 dp free there, 414 beside the cards), so the
+     *  trip card under the map does. */
+    fun barOnRight(visW: Float, visBottom: Float, surfaceH: Float, density: Float): Boolean =
+        visW >= 450f * density || surfaceH - visBottom < 40f * density
+
+    /** How far past the car the road ahead bar starts after a tap for the road further on: most of a
+     *  bar ([windowM]) past [aheadM], held at [maxM], and from there back to the car. */
+    fun barFurther(aheadM: Double, windowM: Double, maxM: Double): Double =
+        if (aheadM >= maxM) 0.0 else minOf(aheadM + 0.8 * windowM, maxM)
 
     data class CorridorFetchPlan(
         val fetchControls: Boolean,

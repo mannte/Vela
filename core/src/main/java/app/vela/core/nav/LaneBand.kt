@@ -98,8 +98,8 @@ object LaneBand {
         val gl: Int, val gr: Int, val stepL: Boolean, val stepR: Boolean,
     )
 
-    private class Raw(val from: Double, val to: Double, val count: Int, val first: Int, val last: Int, val arrow: Int, val green: IntRange?) {
-        fun same(o: Raw) = count == o.count && first == o.first && last == o.last && arrow == o.arrow && green == o.green
+    private class Raw(val from: Double, val to: Double, val count: Int, val first: Int, val last: Int, val arrow: Int, val green: IntRange?, val off: Pair<Int, Int>) {
+        fun same(o: Raw) = off == o.off && count == o.count && first == o.first && last == o.last && arrow == o.arrow && green == o.green
     }
 
     /** A value that follows its target over [overM] after each change, or at once on a step. */
@@ -162,7 +162,7 @@ object LaneBand {
         val junction = split?.atM ?: turnM
         val start = maxOf(0.0, carM - BEHIND_M)
         // By the kind of junction, not the speed, so braking for a turn does not change the size.
-        val fast = steps.getOrNull(next)?.type in LaneAhead.FREEWAY_TYPES
+        val fast = steps.getOrNull(next)?.let { LaneAhead.freewayJunction(it, profile, turnM) } == true
         val slide = if (fast) SLIDE_FREEWAY_M else SLIDE_CITY_M
         val shift = if (fast) SHIFT_FREEWAY_M else SHIFT_CITY_M
 
@@ -174,21 +174,21 @@ object LaneBand {
         fun rawAt(m: Double): Raw? {
             val a = LaneAhead.advise(steps, next, maxOf(0.0, turnM - m), speedMps, profile, m, dials) ?: return null
             val g = ways?.let { LaneAhead.advise(listOf(it.step), 0, maxOf(0.0, turnM - m), speedMps, profile, m, dials)?.band }
-            return Raw(m, m, a.now.size, a.band.first, a.band.last, a.arrow, g)
+            return Raw(m, m, a.now.size, a.band.first, a.band.last, a.arrow, g, profile.leavingBefore(m, turnM))
         }
         val car = rawAt(minOf(carM, junction - 0.01)) ?: return null
         var x = maxOf(0.0, start - shift)
         while (x < junction) {
             val to = minOf(junction, if (x < carM && x + ADVICE_M > carM) maxOf(carM, x + 1.0) else x + ADVICE_M)
             val a = rawAt(x) ?: if (x < carM) car else break
-            val c = Raw(x, to, a.count, a.first, a.last, a.arrow, a.green)
+            val c = Raw(x, to, a.count, a.first, a.last, a.arrow, a.green, a.off)
             val last = raw.lastOrNull()
-            if (last != null && last.same(c)) raw[raw.lastIndex] = Raw(last.from, to, c.count, c.first, c.last, c.arrow, c.green)
+            if (last != null && last.same(c)) raw[raw.lastIndex] = Raw(last.from, to, c.count, c.first, c.last, c.arrow, c.green, c.off)
             else {
                 // A change is where the map has it, wherever the car was when this was worked out.
                 val began = profile.at(x)?.fromM?.takeIf { last != null && it > last.from && it < x && x - it <= ADVICE_M } ?: x
-                if (last != null) raw[raw.lastIndex] = Raw(last.from, began, last.count, last.first, last.last, last.arrow, last.green)
-                raw += Raw(began, to, c.count, c.first, c.last, c.arrow, c.green)
+                if (last != null) raw[raw.lastIndex] = Raw(last.from, began, last.count, last.first, last.last, last.arrow, last.green, last.off)
+                raw += Raw(began, to, c.count, c.first, c.last, c.arrow, c.green, c.off)
             }
             x = to
         }
@@ -196,24 +196,34 @@ object LaneBand {
         // The last meters can already read as the road taken, or the wider way into the split.
         if (x >= junction && raw.size > 1 && junction - raw.last().from <= SIDE_MATCH_M) {
             raw.removeAt(raw.lastIndex)
-            raw[raw.lastIndex] = raw.last().let { Raw(it.from, junction, it.count, it.first, it.last, it.arrow, it.green) }
+            raw[raw.lastIndex] = raw.last().let { Raw(it.from, junction, it.count, it.first, it.last, it.arrow, it.green, it.off) }
         }
         val into = if (x >= junction) steps[next].lanes.count { it.valid } else 0
         val end = if (into > 0) minOf(cum.last(), junction + PAST_M) else x
         val turnRight = LaneAhead.sideOf(steps[next]) != true
+        // The lanes this junction adds open on the side of its turn lanes, whichever way the route goes.
+        val opensRight = LaneAhead.opensLeft(steps[next].lanes)?.not() ?: turnRight
         val sideRoads = known.filter { it.atM > raw[0].from && it.atM <= junction + SIDE_MATCH_M && it.line.size > 1 }
 
         // Each lane its place: a change adds or takes lanes at one edge, and the rest stay.
         val cuts = ArrayList<Cut>()
         val openings = ArrayList<Opening>()
-        for (q in raw) {
+        for ((qi, q) in raw.withIndex()) {
             val p = cuts.lastOrNull()
             val d = if (p == null) 0 else q.count - (p.r - p.l)
             var from = q.from
             var l = p?.l ?: 0
             var step = false
-            var right = turnRight
-            if (d != 0) {
+            var right = opensRight
+            // Lanes for a turn before the junction come and go at their own edge: a crossing on the
+            // way can have them on both.
+            val dl = if (p == null) 0 else q.off.first - raw[qi - 1].off.first
+            val dr = if (p == null) 0 else q.off.second - raw[qi - 1].off.second
+            val rest = d - dl - dr
+            if (dl != 0 && dr != 0 && (d != 0 || rest == 0) && sideRoads.none { it !== split && abs(it.atM - q.from) <= SIDE_MATCH_M }) {
+                l -= dl + (if (right) 0 else rest)
+            } else if (d != 0) {
+                if (rest == 0) right = dl == 0
                 val own = sideRoads.filter { it !== split && it.joins == (d > 0) && abs(it.atM - q.from) <= SIDE_MATCH_M }.minByOrNull { abs(it.atM - q.from) }
                 if (own != null) { from = own.atM.coerceIn(p!!.from, q.to); step = true; right = own.right }
                 else if (d > 0) sideRoads.firstOrNull { it !== split && !it.joins && it.atM > q.from }?.let { right = it.right }
@@ -223,7 +233,7 @@ object LaneBand {
                 val exitLanes = when {
                     exit != null -> if (exit.right == right) exit.lanes else 0
                     right == turnRight -> steps[next].lanes.count { it.valid }
-                    else -> 0
+                    else -> LaneAhead.turnLanes(steps[next].lanes)?.let { (a, b) -> if (right) b else a } ?: 0
                 }
                 val had = if (d > 0 && own == null) profile.exitLanesAt(q.from, right, exitLanes) else 0
                 if (had > 0) {

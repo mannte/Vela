@@ -40,6 +40,9 @@ object CarRoadLimit {
     @Volatile private var sources: Sources? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** The routing engine bound with the stores, which the car's lane band reads too; null before that. */
+    val engine: RouteEngine? get() = sources?.engine
+
     @Volatile private var kmh: Double? = null
     @Volatile private var hit: LatLng? = null
     @Volatile private var hitStreamed = false // the limit in hand came from the streamed archives
@@ -60,16 +63,16 @@ object CarRoadLimit {
         if (StreamedSpeedLimit.http == null) StreamedSpeedLimit.useClient(http)
     }
 
-    /** The limit in km/h for a fix at [here], or null: the value in hand, with a lookup started
+    /** The limit in km/h for a fix at [here], or null ([onRoute]: the route's own road there, when it is known): the value in hand, with a lookup started
      *  when the car has moved [STEP_M] since the last one and none is running. */
     @Synchronized
-    fun at(here: LatLng): Double? {
+    fun at(here: LatLng, onRoute: app.vela.core.nav.LaneProfile.RoadStretch? = null): Double? {
         val s = sources ?: return null
         val last = asked
         if ((last == null || last.distanceTo(here) >= STEP_M) && job?.isActive != true) {
             asked = here
             job = scope.launch {
-                val found = lookup(s, here)
+                val found = if (onRoute != null) onRoute.kmh.also { streamed = false } else lookup(s, here)
                 if (found != null) {
                     kmh = found
                     hit = here

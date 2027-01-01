@@ -2654,7 +2654,7 @@ private fun BoxScope.NavButtons(
         navFabRowPx.intValue = if (landscape) (window.rootView.width - at.left).toInt() else 0
     }
     if (landscape) Row(
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(NAV_FAB_ROW_GAP_DP),
         modifier = Modifier
             .align(Alignment.TopEnd)
             .navigationBarsPadding()
@@ -6815,6 +6815,8 @@ internal val navFabTopPx = androidx.compose.runtime.mutableIntStateOf(0)
 /** In landscape, where the buttons are a row, how far the row reaches in from the right edge of the
  *  window, in px; 0 for the column. */
 internal val navFabRowPx = androidx.compose.runtime.mutableIntStateOf(0)
+/** Between the buttons of that row: four of them, the compass included, fit beside the turn card. */
+internal val NAV_FAB_ROW_GAP_DP = 6.dp
 
 /** The road name in the floating pill: street words shortened as a sign does it (issue #837),
  *  the text shrunk to 80 percent before it is cut with an ellipsis. */

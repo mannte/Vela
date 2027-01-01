@@ -33,10 +33,30 @@ object RouteBar {
 
     /** A place to stop at, [atM] meters along the route. [id] is the place's own, so a tap on its
      *  badge finds it again; [detourS] is the driving time it adds, null when it is not known. */
-    data class Stop(val id: String, val atM: Double, val detourS: Int? = null)
+    data class Stop(val id: String, val atM: Double, val detourS: Int? = null, val kind: StopKind = StopKind.FUEL)
+
+    enum class StopKind { FUEL, CHARGER, REST }
+
+    /** Which things ahead the user wants on the bar (Settings > Navigation > Road ahead bar). */
+    data class Show(
+        val jams: Boolean = true,
+        val cameras: Boolean = true,
+        val limitDrops: Boolean = true,
+        val lights: Boolean = true,
+        val crossings: Boolean = true,
+        val humps: Boolean = true,
+    ) {
+        fun mark(m: Mark): Boolean = when (m) {
+            Mark.SIGNAL, Mark.STOP -> lights
+            Mark.SPEED_HUMP -> humps
+            Mark.RAIL_CROSSING -> crossings
+            Mark.CAMERA -> cameras
+            Mark.LIMIT_DROP -> limitDrops
+        }
+    }
 
     /** One [Stop] placed on the bar, as a fraction of the window like a [Pin]. */
-    data class StopPin(val id: String, val at: Double)
+    data class StopPin(val id: String, val at: Double, val kind: StopKind = StopKind.FUEL)
 
     /** What a jam costs, in whole minutes, at [at] on the bar (the middle of what shows of it). */
     data class Delay(val at: Double, val minutes: Int)
@@ -53,9 +73,11 @@ object RouteBar {
         val totalM: Double? = null,
         val limitDrops: List<LimitDrops.Drop> = emptyList(),
         val stops: List<Stop> = emptyList(),
+        val show: Show = Show(),
+        val windowM: Double = WINDOW_M,
     ) {
         /** How far past the car the window can start: until its top is the destination. */
-        fun maxAheadM(traveledM: Double, windowM: Double = WINDOW_M): Double =
+        fun maxAheadM(traveledM: Double, windowM: Double = this.windowM): Double =
             ((totalM?.takeIf { it > 0.0 } ?: route.distanceMeters) - traveledM - windowM).coerceAtLeast(0.0)
     }
 
@@ -79,14 +101,22 @@ object RouteBar {
         /** Whether the strip draws: always, unless [hideEmpty] (Settings > Navigation, "Hide when
          *  nothing is ahead") and the window holds no congestion and no mark. */
         fun shown(hideEmpty: Boolean): Boolean = !hideEmpty || !isEmpty
+
+        /** Meters from the car to the first place to stop on the bar, null with none on it. The
+         *  next one when the driver scrolls the first off the bottom. */
+        val nextStopM: Double? get() = stops.firstOrNull()?.let { fromM + it.at * spanM }
     }
 
     /** Marks closer together than this along the route collapse into one, so a junction with a
      *  light and a stop line does not stack two glyphs on the same pixel. */
     private const val PIN_MERGE_M = 60.0
 
+    /** On a bar longer than [WINDOW_M], badges of one kind closer together than this, per 5 km of
+     *  bar, show as the first of them: about the height of a badge. */
+    private const val BADGE_MERGE_M = 350.0
+
     /** Places to stop at closer together than this show as one badge, the one that costs the least
-     *  time: at 5 km to the bar two badges nearer than this cover each other. */
+     *  time, and a rest stop only where there is nothing to fill up or charge at: at 5 km to the bar two badges nearer than this cover each other. */
     const val STOP_MERGE_M = 500.0
 
     /** Below this the bar would be a sliver of noise; the banner already covers the last stretch. */
@@ -103,6 +133,25 @@ object RouteBar {
      * rest of the trip and its top IS the destination.
      */
     const val WINDOW_M = 5_000.0
+
+    /** And on a highway, where 5 km is two and a half minutes (dial `barHighwayKm`). */
+    const val HIGHWAY_WINDOW_M = 30_000.0
+
+    /** The road looked at to tell a highway: this far past the car, more than half of it. So an
+     *  interchange does not flip the bar, and it turns before the exit does. */
+    private const val HIGHWAY_LOOK_M = 2_000.0
+
+    /** With no region on the phone that says what road it is, a posted limit from here up is a highway. */
+    private const val HIGHWAY_KMH = 90.0
+
+    /** How much road the bar shows for a car [carM] along the route: [highwayM] on a highway, by
+     *  the map's own road classes ([profile]) or else by the posted [limits]. */
+    fun windowM(profile: LaneProfile?, limits: List<app.vela.core.model.LimitSpan>, carM: Double, highwayM: Double = HIGHWAY_WINDOW_M): Double {
+        val to = carM + HIGHWAY_LOOK_M
+        val share = profile?.motorwayShare(carM, to) ?: (limits.filter { it.kmh >= HIGHWAY_KMH }
+            .sumOf { (minOf(it.startMeters + it.lengthMeters, to) - maxOf(it.startMeters, carM)).coerceAtLeast(0.0) } / HIGHWAY_LOOK_M)
+        return if (share > 0.5) highwayM else WINDOW_M
+    }
 
     /** Cumulative distance to each vertex; see [RouteProjection.cumulative]. Kept as a name so the
      *  bar's callers read as one unit, but the maths lives in one place. */
@@ -134,6 +183,7 @@ object RouteBar {
         limitDrops: List<LimitDrops.Drop> = emptyList(),
         stops: List<Stop> = emptyList(),
         aheadM: Double = 0.0,
+        show: Show = Show(),
     ): Model {
         // The polyline's own length when the caller has it: traveledM and the marks are both
         // measured along the polyline, while Route.distanceMeters is the router's figure, and a
@@ -148,11 +198,14 @@ object RouteBar {
         val done = car + from
         val end = minOf(total, done + windowM)
         val span = end - done
+        // Two marks cover each other on the screen, so further apart on the road on a longer bar.
+        val merge = maxOf(1.0, span / WINDOW_M)
         val reaches = end >= total - 1.0
 
         fun frac(m: Double) = ((m - done) / span).coerceIn(0.0, 1.0)
 
-        val bands = route.trafficSpans
+        val spans = if (show.jams) route.trafficSpans else emptyList()
+        val bands = spans
             .mapNotNull { s ->
                 val sEnd = s.startMeters + s.lengthMeters
                 // Keep a span overlapping the WINDOW, trimmed to it.
@@ -162,7 +215,7 @@ object RouteBar {
             .filter { it.to > it.from }
 
         // One number per jam, beside the part of it on the bar.
-        val delays = JamDelays.jams(route.trafficSpans).mapNotNull { jam ->
+        val delays = JamDelays.jams(spans).mapNotNull { jam ->
             val minutes = jam.firstNotNullOfOrNull { delayMinutes(it) } ?: return@mapNotNull null
             val a = maxOf(jam.first().startMeters, done)
             val b = minOf(jam.maxOf { it.startMeters + it.lengthMeters }, end)
@@ -171,7 +224,7 @@ object RouteBar {
 
         val pins = (markMeters.map { (kind, m) -> Triple<Mark, Double, Double?>(kind, m, null) } +
             limitDrops.map { Triple<Mark, Double, Double?>(Mark.LIMIT_DROP, it.atM, it.toKmh) })
-            .filter { (_, m, _) -> m > done && m <= end }
+            .filter { (kind, m, _) -> show.mark(kind) && m > done && m <= end }
             .sortedBy { it.second }
             .fold(mutableListOf<Triple<Mark, Double, Double?>>()) { acc, item ->
                 // Collapse a cluster to ONE member: the point is "something is coming up here",
@@ -179,10 +232,11 @@ object RouteBar {
                 // member is the one that says the most: a camera or a crossing (a badge) over a
                 // light or a stop sign (a dot). ALPR cameras are mounted at signaled junctions,
                 // so keeping the first member by distance hid the camera behind the light's dot.
-                if (acc.isEmpty() || item.second - acc.last().second >= PIN_MERGE_M) acc += item
+                if (acc.isEmpty() || item.second - acc.last().second >= PIN_MERGE_M * merge) acc += item
                 else if (item.first.priority > acc.last().first.priority) acc[acc.lastIndex] = item
                 acc
             }
+            .let { kept -> if (merge > 1.0) spread(kept, BADGE_MERGE_M * merge) else kept }
             .map { (kind, m, kmh) -> Pin(kind, frac(m), kmh) }
 
         val places = stops
@@ -190,17 +244,27 @@ object RouteBar {
             .sortedBy { it.atM }
             .fold(mutableListOf<Stop>()) { acc, s ->
                 val last = acc.lastOrNull()
-                if (last == null || s.atM - last.atM >= STOP_MERGE_M) acc += s
-                else if ((s.detourS ?: Int.MAX_VALUE) < (last.detourS ?: Int.MAX_VALUE)) acc[acc.lastIndex] = s
+                if (last == null || s.atM - last.atM >= STOP_MERGE_M * merge) acc += s
+                else if (compareValuesBy(s, last, { it.kind == StopKind.REST }, { it.detourS ?: Int.MAX_VALUE }) < 0) acc[acc.lastIndex] = s
                 acc
             }
-            .map { StopPin(it.id, frac(it.atM)) }
+            .map { StopPin(it.id, frac(it.atM), it.kind) }
 
         return Model(bands, pins, span, reaches, places, from, delays = delays)
     }
 
+    /** Of badges of one kind closer together than [minM], the first: on a long bar a row of cameras
+     *  would be one pile. Lights and stop signs are small and stay. */
+    private fun spread(pins: List<Triple<Mark, Double, Double?>>, minM: Double): List<Triple<Mark, Double, Double?>> {
+        val last = HashMap<Mark, Double>()
+        return pins.filter { (kind, m, _) ->
+            if (kind == Mark.SIGNAL || kind == Mark.STOP) return@filter true
+            (last[kind]?.let { m - it >= minM } ?: true).also { if (it) last[kind] = m }
+        }
+    }
+
     /** [build] from a [Source]. */
     fun build(source: Source, traveledM: Double, aheadM: Double = 0.0): Model =
-        build(source.route, traveledM, source.marks, totalM = source.totalM, limitDrops = source.limitDrops, stops = source.stops, aheadM = aheadM)
+        build(source.route, traveledM, source.marks, windowM = source.windowM, totalM = source.totalM, limitDrops = source.limitDrops, stops = source.stops, aheadM = aheadM, show = source.show)
             .copy(source = source)
 }

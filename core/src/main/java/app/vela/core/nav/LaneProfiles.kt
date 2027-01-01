@@ -19,7 +19,7 @@ object LaneProfiles {
 
     /** The road at a sample: its `lanes` count (0 when untagged), raw `turn:lanes` value, and
      *  whether traffic drives on the left there. */
-    data class Read(val count: Int, val turnLanes: String?, val leftSide: Boolean = false)
+    data class Read(val count: Int, val turnLanes: String?, val leftSide: Boolean = false, val road: LaneProfile.Road? = null, val kmh: Double? = null)
 
     /** A lookup that found no road, for this many samples in a row or fewer, between two of the
      *  same lanes is a miss (a bridge, a kink in the line), and the stretch goes on over it. A
@@ -61,6 +61,17 @@ object LaneProfiles {
             base += len
         }
         return out
+    }
+
+    /**
+     * The lane count (0 when not mapped) and raw `turn:lanes` of a road for a car going along it,
+     * or [back] against it, from its tags ([tag]). The plain `lanes` of a [twoWay] road counts both
+     * ways together and how it is split is not known, so only the tags for the car's way count there.
+     */
+    fun laneTags(twoWay: Boolean, back: Boolean, tag: (String) -> String?): Pair<Int, String?> {
+        val way = if (back) ":backward" else ":forward"
+        fun of(key: String) = (tag(key + way) ?: if (twoWay) null else tag(key))?.takeIf { it.isNotBlank() }
+        return (of("lanes")?.trim()?.toIntOrNull()?.coerceAtLeast(0) ?: 0) to of("turn:lanes")
     }
 
     /** The lane markings of a `turn:lanes` value in the open router's words, left to right:
@@ -129,6 +140,45 @@ object LaneProfiles {
 
     private const val SIDE_ANGLE_DEG = 50.0
 
+    /** What a step between two roads that do not connect costs in [match], meters off the line. */
+    private const val JUMP_M = 300.0
+
+    /**
+     * Which road the route is on at each sample, by index into its candidates, -1 where it has
+     * none. [offM]: for each sample how far each candidate is from the line. [linked] (i, a, b):
+     * whether road b at sample i + 1 is road a at sample i or connects to it. The nearest road alone
+     * is wrong in a tunnel, where a street above can lie nearer the line; the street does not
+     * connect to the tunnel's road, so a chain of roads that do connect never takes it. [start]:
+     * the candidate the first sample is on, when it is known.
+     */
+    fun match(offM: List<List<Double>>, start: Int? = null, linked: (Int, Int, Int) -> Boolean): List<Int> {
+        if (offM.isEmpty()) return emptyList()
+        val from = offM.map { IntArray(it.size) { -1 } }
+        // Where a sample has no road the chain starts over from the best one so far.
+        val gapFrom = IntArray(offM.size) { -1 }
+        var cost = offM[0].mapIndexed { b, d -> if (start != null && b != start) d + JUMP_M else d }
+        for (i in 1 until offM.size) {
+            val best = cost.indices.minByOrNull { cost[it] } ?: -1
+            if (offM[i].isEmpty()) gapFrom[i] = best
+            val before = cost
+            cost = offM[i].mapIndexed { b, d ->
+                if (before.isEmpty()) return@mapIndexed d
+                var at = best
+                var c = before[best] + if (linked(i - 1, best, b)) 0.0 else JUMP_M
+                for (a in before.indices) if (a != best && before[a] < c && linked(i - 1, a, b)) { at = a; c = before[a] }
+                from[i][b] = at
+                c + d
+            }
+        }
+        val out = IntArray(offM.size) { -1 }
+        var at = cost.indices.minByOrNull { cost[it] } ?: -1
+        for (i in offM.indices.reversed()) {
+            out[i] = at
+            at = if (at >= 0) from[i][at] else gapFrom[i]
+        }
+        return out.toList()
+    }
+
     /** Stretches from [samples] and their [reads] (null where no road was found). A sample
      *  stands for the [STEP_M] around it. A read with neither a count nor markings is a gap. */
     fun build(samples: List<Sample>, reads: List<Read?>, step: Double = STEP_M, sideRoads: List<LaneProfile.SideRoad> = emptyList()): LaneProfile? {
@@ -157,6 +207,32 @@ object LaneProfiles {
             missed = 0
         }
         cur?.let(out::add)
-        return if (out.isEmpty()) null else LaneProfile(out, sideRoads.sortedBy { it.atM })
+        return if (out.isEmpty()) null else LaneProfile(out, sideRoads.sortedBy { it.atM }, roads(samples, reads, step))
+    }
+
+    /** What kind of road the [samples] are on, equal neighbors as one. */
+    private fun roads(samples: List<Sample>, reads: List<Read?>, step: Double): List<LaneProfile.RoadStretch> {
+        val out = ArrayList<LaneProfile.RoadStretch>()
+        for ((i, s) in samples.withIndex()) {
+            val road = reads.getOrNull(i)?.road ?: continue
+            val from = maxOf(0.0, s.m - step / 2)
+            val last = out.lastOrNull()
+            if (last != null && last.road == road && last.kmh == reads[i]?.kmh && from <= last.toM + MISSES * step + 1e-6) out[out.lastIndex] = last.copy(toM = s.m + step / 2)
+            else out += LaneProfile.RoadStretch(from, s.m + step / 2, road, reads[i]?.kmh)
+        }
+        return out
+    }
+
+    /** At or above this limit a trunk road counts as a motorway, and a trunk or primary road as a fast one, km/h. */
+    private const val MOTORWAY_KMH = 90.0
+    private const val FAST_KMH = 80.0
+
+    /** The kind of an OpenStreetMap `highway` value with its posted limit, null when that is not known. */
+    fun road(highway: String?, kmh: Double?): LaneProfile.Road = when (highway) {
+        "motorway", "motorway_link" -> LaneProfile.Road.MOTORWAY
+        "trunk" -> if (kmh == null || kmh >= MOTORWAY_KMH) LaneProfile.Road.MOTORWAY else if (kmh >= FAST_KMH) LaneProfile.Road.FAST else LaneProfile.Road.OTHER
+        "trunk_link" -> if (kmh == null || kmh >= FAST_KMH) LaneProfile.Road.FAST else LaneProfile.Road.OTHER
+        "primary", "primary_link" -> if (kmh != null && kmh >= FAST_KMH) LaneProfile.Road.FAST else LaneProfile.Road.OTHER
+        else -> LaneProfile.Road.OTHER
     }
 }

@@ -55,7 +55,12 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
         var parked = false
     }
 
+    /** Whether the car hands taps on the map to the app: from car API 5, on a screen that takes touch. */
+    private fun barTakesTaps(): Boolean = carContext.carAppApiLevel >= 5 &&
+        carContext.resources.configuration.touchscreen == android.content.res.Configuration.TOUCHSCREEN_FINGER
+
     init {
+        setMarker(MARKER)
         lifecycle.addObserver(this)
         // Re-render on each nav-state change (state emits ~1 Hz during guidance). An arrival turns
         // the screen into the arrival card; the end of the drive or of the arrival pops it.
@@ -139,10 +144,13 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
         if (arrival != null) renderer.setDriveScreen(true)
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(renderer)
         renderer.start()
+        renderer.onBarStop = { id -> screenManager.push(RouteStopsCarScreen(carContext, deps, id)) }
         // Declare navigation to the host now (nav is active by the time this screen shows) so the
         // first template already carries a rendered turn card, not just the ETA.
         declareNavStartedIfNeeded()
     }
+
+    override fun onStop(owner: LifecycleOwner) { deps.mapRenderer(carContext).onBarStop = null }
 
     override fun onDestroy(owner: LifecycleOwner) {
         // Balance the navigationStarted() declaration if the screen tears down without a terminal
@@ -311,6 +319,13 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
             .addAction(carAction(app.vela.R.drawable.ic_car_recenter) { deps.mapRenderer(carContext).follow() })
             // Overview: the whole remaining route framed, tap again (or recenter) to follow again.
             .addAction(carAction(app.vela.R.drawable.ic_car_overview) { deps.mapRenderer(carContext).toggleOverview() })
+            // The bar's places to stop are tapped on the bar itself; a screen without touch gets a
+            // button that lists them.
+            .apply {
+                if (app.vela.ui.RouteBarPref.carOn.value && !barTakesTaps()) addAction(
+                    carAction(app.vela.R.drawable.ic_car_list) { screenManager.push(RouteStopsCarScreen(carContext, deps)) },
+                )
+            }
             .build()
 
         return NavigationTemplate.Builder()
@@ -413,6 +428,9 @@ class ActiveNavCarScreen(carContext: CarContext, private val deps: CarDeps) :
     }
 
     internal companion object {
+        /** This screen in the host's stack, for a screen opened over it to come back to. */
+        const val MARKER = "drive"
+
         /** The least time between two trip updates. Android Auto drops them faster than this. */
         const val TRIP_MIN_GAP_MS = 1_000L
 

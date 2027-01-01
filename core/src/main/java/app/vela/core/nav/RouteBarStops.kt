@@ -4,7 +4,7 @@ import app.vela.core.model.LatLng
 import app.vela.core.model.Place
 
 /**
- * Which fuel stations stand on the route bar (SPEC 10.2).
+ * Which fuel stations, chargers and rest stops stand on the route bar (SPEC 10.2).
  *
  * The route is read a [CHUNK_M] stretch at a time, as the car or the driver's finger gets near it,
  * so a long trip costs nothing for the road nobody looks at. A station counts when it is close to
@@ -31,6 +31,16 @@ object RouteBarStops {
         return (fromM.coerceAtLeast(0.0) / CHUNK_M).toInt()..minOf(last, (toM.coerceAtLeast(fromM) / CHUNK_M).toInt())
     }
 
+    /** The line of stretch [chunk], for a search along it. */
+    fun line(poly: List<LatLng>, cum: DoubleArray, chunk: Int): List<LatLng> {
+        val from = chunk * CHUNK_M
+        val to = minOf(from + CHUNK_M, cum.last())
+        val n = ((to - from) / LINE_STEP_M).toInt().coerceAtLeast(1)
+        return (0..n).map { RouteProjection.pointAt(poly, cum, from + (to - from) * it / n) }
+    }
+
+    private const val LINE_STEP_M = 200.0
+
     /** The middle of stretch [chunk], where its stations are looked for. */
     fun center(poly: List<LatLng>, cum: DoubleArray, chunk: Int): LatLng =
         RouteProjection.pointAt(poly, cum, minOf((chunk + 0.5) * CHUNK_M, cum.last()))
@@ -49,13 +59,13 @@ object RouteBarStops {
 
     /** The stations of [near] that go on the bar. [priced] is the router's answer, null when there
      *  was none: then only the ones beside the road stay, with no detour to show. */
-    fun keep(near: List<Near>, priced: List<Place>?, maxDetourMin: Double = MAX_DETOUR_MIN): List<Pair<Place, RouteBar.Stop>> {
+    fun keep(near: List<Near>, priced: List<Place>?, maxDetourMin: Double = MAX_DETOUR_MIN, kind: (Place) -> RouteBar.StopKind = { RouteBar.StopKind.FUEL }): List<Pair<Place, RouteBar.Stop>> {
         val byId = priced?.associateBy { it.id }
         return near.mapNotNull { n ->
             val p = byId?.get(n.place.id) ?: n.place
             val detour = p.detourSeconds
             val ok = if (detour != null) detour <= maxDetourMin * 60.0 else byId == null && n.beside
-            if (ok) p to RouteBar.Stop(p.id, n.atM, detour) else null
+            if (ok) p to RouteBar.Stop(p.id, n.atM, detour, kind(p)) else null
         }
     }
 }

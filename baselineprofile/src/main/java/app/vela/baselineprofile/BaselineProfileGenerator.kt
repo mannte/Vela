@@ -31,9 +31,10 @@ class BaselineProfileGenerator {
         // passes.
         if (device.wait(Until.hasObject(By.text("Get started")), 3000)) {
             clickScrolledTo("Get started")
-            // The Google choice, left on its default: the paths that talk to Google are the hot
-            // ones. Its Continue sits under the camera and saved-drive choices, below the fold, and
+            // The car question, skipped, then the Google choice, left on its default: the paths
+            // that talk to Google are the hot ones. Its Continue sits under the camera and saved-drive choices, below the fold, and
             // a tap that lands while the page settles is dropped, so it is tapped until it goes.
+            clickScrolledTo("Skip")
             for (i in 0 until 3) {
                 clickScrolledTo("Continue")
                 if (device.wait(Until.gone(By.text("Continue")), 4000)) break

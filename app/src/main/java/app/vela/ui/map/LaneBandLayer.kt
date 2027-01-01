@@ -26,12 +26,13 @@ internal object LaneBandLayer {
     private const val SRC = "vela-lane-src"
     const val MIN_ZOOM = 15f
 
-    private var last: LaneBand.Drawing? = null
+    /** What each map shows: the phone's and the car's can be up at once. */
+    private val last = java.util.WeakHashMap<Style, LaneBand.Drawing>()
 
     fun clear(style: Style) {
         removeLayers(style)
         runCatching { style.removeSource(SRC) }
-        last = null
+        last.remove(style)
     }
 
     private fun removeLayers(style: Style) = MapLayerOrder.LANE_BAND.forEach { runCatching { style.removeLayer(it) } }
@@ -39,11 +40,11 @@ internal object LaneBandLayer {
     /** Draws [d], or takes the band off for null. Called again with the same drawing, it only
      *  seats the layers above any route piece that has come in over them. */
     fun apply(style: Style, d: LaneBand.Drawing?, dark: Boolean) {
-        if (d == null) { if (last != null || style.getSource(SRC) != null) clear(style); return }
+        if (d == null) { if (last[style] != null || style.getSource(SRC) != null) clear(style); return }
         val src = style.getSourceAs<GeoJsonSource>(SRC)
         if (src == null) style.addSource(GeoJsonSource(SRC, features(d), GeoJsonOptions().withMaxZoom(18)))
-        else if (d !== last) src.setGeoJson(features(d))
-        last = d
+        else if (d !== last[style]) src.setGeoJson(features(d))
+        last[style] = d
         if (MapLayerOrder.laneBandNeedsSeat(StyleStack(style))) {
             removeLayers(style)
             addLayers(style, dark)

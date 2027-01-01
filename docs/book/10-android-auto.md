@@ -23,9 +23,15 @@ arrows off.
 The turn card then does not grow as a turn comes near, which would make Zoom to the next turn pull
 back out.
 With "Road ahead bar on the car screen" on (Settings > Android Auto, off by default, apart from the
-phone's bar), a strip on the left of the map, beside the cards, shows traffic and upcoming lights,
-stop signs, crossings, humps, cameras and limit drops. In that corner it is narrow, which is why it
-waits to be asked for.
+phone's bar), a strip on the right of the map (on the left in the narrow part of a split screen) shows traffic and upcoming lights,
+stop signs, crossings, humps, cameras, limit drops, jam minutes and places to stop, as the phone's bar
+does ([chapter 11](11-drive-chrome.md)). Tap a place to stop for its distance, the minutes it adds, its price and "Add
+stop". A tap elsewhere on the bar looks further along the route and a tap on its foot comes back.
+Dragging moves the map: a car tells an app how far a finger moved, never where it started. A car
+without a touchscreen has a button on the map that lists the next six stops.
+
+Near a junction the map tilts and draws the blue band over the lanes to be in, as on the phone. The
+turn card shows the junction's lanes.
 
 The car opens on the map alone, the way Google Maps' car screen does: tilted, turning with the
 car (parked too) and zooming out with speed, with the limit sign in the corner and Search, a list

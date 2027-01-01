@@ -132,7 +132,7 @@ object ManeuverMapper {
      *  ([app.vela.core.nav.TurnCard.laneShowM]). */
     fun carStep(
         m: VelaManeuver, lanes: Boolean = true, variants: Boolean = true, narrow: Boolean = false,
-        // The lanes of the road under the car (LaneAhead, SPEC 10.2, Lanes ahead), drawn in place of [m]'s own.
+        // The lane advice (LaneAhead, SPEC 10.2, Lanes ahead), drawn in place of [m]'s own lanes.
         laneAdvice: app.vela.core.nav.LaneAhead.Advice? = null,
     ): Step {
         val short = app.vela.core.util.RoadNameShort
@@ -288,7 +288,7 @@ object ManeuverMapper {
 
 }
 
-/** The car card's lanes (SPEC 10.2, Lanes ahead): [advice] for the road under the car, and [held]
+/** The car card's lanes (SPEC 10.2, Lanes ahead): [advice] for the junction ahead, and [held]
  *  when the next step has a lane decision the advice owns, so its own lanes never show early. */
 class CarLaneCard(val advice: app.vela.core.nav.LaneAhead.Advice?, val held: Boolean) {
     fun shown(distanceToNext: Double, laneShow: Double): Boolean = advice != null || (!held && distanceToNext <= laneShow)
