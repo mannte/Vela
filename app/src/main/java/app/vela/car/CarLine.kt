@@ -20,7 +20,7 @@ internal class CarLine private constructor(val route: Route, val poly: List<LatL
     /** The route's traffic spans in meters along this line. */
     val spans: List<TrafficSpan> by lazy {
         if (scale == 1.0) route.trafficSpans
-        else route.trafficSpans.map { TrafficSpan(it.level, it.startMeters * scale, it.lengthMeters * scale) }
+        else route.trafficSpans.map { it.copy(startMeters = it.startMeters * scale, lengthMeters = it.lengthMeters * scale) }
     }
 
     /** This line for [other], a copy of its route with new traffic or lights: the geometry is kept,

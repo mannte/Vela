@@ -1125,6 +1125,7 @@ class MapViewModel @Inject constructor(
             // Kill any stale-timer armed by the last REAL fix: the pinned demo dot gets no fresh
             // fixes, so a leftover timer grayed it ~30 s in and nothing ever turned it blue again.
             staleTimerJob?.cancel(); staleTimerJob = null
+            app.vela.core.nav.RegionRules.here = sim
             _state.update { it.copy(myLocation = sim, center = it.center ?: sim, myLocationStale = false, showPsdsTip = false, myAccuracyM = null) }
             return
         }
@@ -1389,6 +1390,7 @@ class MapViewModel @Inject constructor(
                     _state.value.let { s -> !s.navigating && s.selected == null && !s.directionsOpen && s.results.isEmpty() }
                 startAwaitsFix = false
                 FixAge.set(here, loc.elapsedRealtimeNanos)
+                app.vela.core.nav.RegionRules.here = here
                 lastFixRawAccM = if (loc.hasAccuracy()) loc.accuracy.toDouble() else null
                 _state.update {
                     it.copy(

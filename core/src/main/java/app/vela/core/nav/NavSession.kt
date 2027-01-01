@@ -2863,11 +2863,12 @@ class NavSession @Inject constructor(
             val near = if (hold != null && nearTo > traveledM) {
                 hold.step(current.polyline, clip(current.trafficSpans, traveledM, nearTo), clip(read, traveledM, nearTo), traveledM, nearTo, slowToM)
             } else null
-            val ahead = joinSpans(if (near == null) read else near.spans + clip(read, nearTo, untilM))
+            val ahead = JamDelays.carry(joinSpans(if (near == null) read else near.spans + clip(read, nearTo, untilM)), read)
             val oldAhead = joinSpans(clip(current.trafficSpans, traveledM, untilM))
             val same = oldAhead.size == ahead.size && oldAhead.zip(ahead).all { (a, b) ->
                 a.level == b.level && kotlin.math.abs(a.startMeters - b.startMeters) < SPAN_SAME_M &&
-                    kotlin.math.abs((a.startMeters + a.lengthMeters) - (b.startMeters + b.lengthMeters)) < SPAN_SAME_M
+                    kotlin.math.abs((a.startMeters + a.lengthMeters) - (b.startMeters + b.lengthMeters)) < SPAN_SAME_M &&
+                    RouteBar.delayMinutes(a) == RouteBar.delayMinutes(b)
             }
             val held = near?.held ?: 0
             val eased = near?.eased ?: 0

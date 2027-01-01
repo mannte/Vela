@@ -38,6 +38,13 @@ object RouteBar {
     /** One [Stop] placed on the bar, as a fraction of the window like a [Pin]. */
     data class StopPin(val id: String, val at: Double)
 
+    /** What a jam costs, in whole minutes, at [at] on the bar (the middle of what shows of it). */
+    data class Delay(val at: Double, val minutes: Int)
+
+    /** The whole minutes [s]'s jam costs, null when that is not known or under half a minute. */
+    fun delayMinutes(s: app.vela.core.model.TrafficSpan): Int? =
+        s.delaySeconds?.let { Math.round(it / 60.0).toInt() }?.takeIf { it >= 1 }
+
     /** All the bar is drawn from, for the whole route. The driver can look further ahead than the
      *  window at the car, so the strip builds its own model from this while it is scrolled. */
     data class Source(
@@ -65,6 +72,7 @@ object RouteBar {
         val fromM: Double = 0.0,
         /** What the model was built from, for a strip that scrolls; null where nothing does. */
         val source: Source? = null,
+        val delays: List<Delay> = emptyList(),
     ) {
         val isEmpty: Boolean get() = bands.isEmpty() && pins.isEmpty() && stops.isEmpty()
 
@@ -153,6 +161,14 @@ object RouteBar {
             }
             .filter { it.to > it.from }
 
+        // One number per jam, beside the part of it on the bar.
+        val delays = JamDelays.jams(route.trafficSpans).mapNotNull { jam ->
+            val minutes = jam.firstNotNullOfOrNull { delayMinutes(it) } ?: return@mapNotNull null
+            val a = maxOf(jam.first().startMeters, done)
+            val b = minOf(jam.maxOf { it.startMeters + it.lengthMeters }, end)
+            if (b <= a) null else Delay(frac((a + b) / 2), minutes)
+        }
+
         val pins = (markMeters.map { (kind, m) -> Triple<Mark, Double, Double?>(kind, m, null) } +
             limitDrops.map { Triple<Mark, Double, Double?>(Mark.LIMIT_DROP, it.atM, it.toKmh) })
             .filter { (_, m, _) -> m > done && m <= end }
@@ -180,7 +196,7 @@ object RouteBar {
             }
             .map { StopPin(it.id, frac(it.atM)) }
 
-        return Model(bands, pins, span, reaches, places, from)
+        return Model(bands, pins, span, reaches, places, from, delays = delays)
     }
 
     /** [build] from a [Source]. */

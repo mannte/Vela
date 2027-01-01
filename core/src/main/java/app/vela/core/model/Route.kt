@@ -228,11 +228,14 @@ data class LegTime(
  *  congestion grade (1 = moderate, 2 = heavy, 3+ = severe); free-flowing stretches
  *  are NOT listed (they're the gaps). [startMeters]..[startMeters]+[lengthMeters]
  *  locates it by distance from the route start — divide by the route distance for a
- *  fraction-along-route, which drives the per-segment color of the route line. */
+ *  fraction-along-route, which drives the per-segment color of the route line.
+ *  [delaySeconds] is what the whole jam this stretch is part of costs, null when Google names none
+ *  (`JamDelays`). */
 data class TrafficSpan(
     val level: Int,
     val startMeters: Double,
     val lengthMeters: Double,
+    val delaySeconds: Double? = null,
 )
 
 /** One stretch of the route with a known posted limit, in km/h, located like [TrafficSpan] by

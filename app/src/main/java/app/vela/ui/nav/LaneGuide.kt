@@ -38,8 +38,8 @@ object LaneGuide {
     internal val faster: StateFlow<app.vela.ui.map.FasterRouteLayer.Look?> = _faster
     internal fun setFaster(d: app.vela.ui.map.FasterRouteLayer.Look?) { _faster.value = d }
 
-    /** Zoom levels the drive camera comes closer by, near the junction (dials `lanesBandZoom`,
-     *  `lanesBandZoomM`); 0 with no band. */
+    /** Zoom levels the drive camera adds while the band shows: back from the car far off, closer
+     *  near the junction (`LaneAhead.zoomStep`); 0 with no band. */
     @Volatile var zoomStep: Double = 0.0
         private set
 
@@ -153,7 +153,7 @@ internal fun rememberLaneAdvice(state: app.vela.ui.map.MapUiState, vm: app.vela.
             route!!.polyline, cum, steps, next, state.nav.traveledM, state.nav.distanceToNextManeuver, state.mySpeed?.toDouble(), profile, dials,
         )
     }
-    androidx.compose.runtime.SideEffect { LaneGuide.setBand(band, if (state.nav.distanceToNextManeuver <= dials.bandZoomM) dials.bandZoom else 0.0) }
+    androidx.compose.runtime.SideEffect { LaneGuide.setBand(band, app.vela.core.nav.LaneAhead.zoomStep(state.nav.distanceToNextManeuver, dials)) }
     return LaneCard(advice, held)
 }
 

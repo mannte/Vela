@@ -231,11 +231,10 @@ internal val NAV_FAB_EDGE_DP = 16.dp
 internal val NAV_FAB_COLUMN_DP = 56.dp + NAV_FAB_EDGE_DP
 /** The drive's button column from the right edge: beside the route bar while that shows. */
 internal fun navFabEdge(): androidx.compose.ui.unit.Dp = NAV_FAB_EDGE_DP + app.vela.ui.nav.NavRouteBar.insetDp.floatValue.dp
-/** Beside the route bar the buttons would take the road name's room, so they stand over its line. */
-internal fun navFabLift(): androidx.compose.ui.unit.Dp = if (app.vela.ui.nav.NavRouteBar.insetDp.floatValue > 0f) 56.dp else 0.dp
-/** What the road name's pill keeps clear on the right: the route bar, else the button column. */
-internal fun navPillRight(): androidx.compose.ui.unit.Dp =
-    if (app.vela.ui.nav.NavRouteBar.insetDp.floatValue > 0f) app.vela.ui.nav.NavRouteBar.CLEAR else NAV_FAB_COLUMN_DP + 8.dp
+/** What the road name's pill keeps clear on the right: the button column. */
+internal fun navPillRight(): androidx.compose.ui.unit.Dp = navFabEdge() + 56.dp + 8.dp
+/** What the road name's pill keeps clear on the left: the route bar while it stands there. */
+internal fun navPillLeft(): androidx.compose.ui.unit.Dp = app.vela.ui.nav.NavRouteBar.leftDp.floatValue.dp
 
 // The route chooser's body cap on short screens (issue #400): the map strip that must stay
 // visible between the endpoints card and the chooser, the chooser's own header (handle + mode
@@ -1245,9 +1244,9 @@ fun MapScreen(
         if (dpadMode && !mapTargetHidden) MapDpadTarget(state, vm, mapDpad, mapFocusRequester, mapEngagedState)
 
         // --- top overlay: nav banner while navigating, else search ----------
-        // Route bar (issue #228): the road ahead as a strip down the right edge, portrait only
-        // ([NavRouteBar]). Never in PiP: this whole tree is gone there.
-        app.vela.ui.nav.NavRouteBar.Host(state, vm, landscapeChrome, navBannerBottomPx, navBarClearance, Modifier.align(Alignment.TopEnd))
+        // Route bar (issue #228): the road ahead as a strip down the left edge, in landscape the
+        // right one ([NavRouteBar]). Never in PiP: this whole tree is gone there.
+        app.vela.ui.nav.NavRouteBar.Host(state, vm, landscapeChrome, navBannerBottomPx, navBarClearance, Modifier.align(if (landscapeChrome) Alignment.TopEnd else Alignment.TopStart))
         // Current road, in a pill under the puck (issue #288) - Google's treatment. The road you
         // are ON is the one entered by the last maneuver you passed, which is what the banner's
         // shield already uses; prefer its ref ("US-23 S") and fall back to the street name.
@@ -1292,7 +1291,7 @@ fun MapScreen(
                             if (landscapeChrome) Modifier.widthIn(max = 260.dp)
                             else Modifier.layout { measurable, constraints ->
                                 val gap = 8.dp.roundToPx()
-                                val left = (if (speedBoxRightPx.intValue > 0) speedBoxRightPx.intValue else 0) + gap
+                                val left = maxOf(speedBoxRightPx.intValue, navPillLeft().roundToPx()) + gap
                                 val right = navPillRight().roundToPx()
                                 val w = constraints.maxWidth
                                 val room = (w - left - right).coerceAtLeast(96.dp.roundToPx())
@@ -1311,11 +1310,12 @@ fun MapScreen(
                         // pill can be any width and still sit centered, offset below the puck glyph
                         // rather than over it.
                         .layout { measurable, constraints ->
-                            // The route bar takes the right edge: the name fits between it and the speed.
-                            val barRight = if (app.vela.ui.nav.NavRouteBar.insetDp.floatValue > 0f) navPillRight().roundToPx() else 0
+                            // The route bar takes the left edge and the buttons the right one: the
+                            // name fits between them.
+                            val barLeft = navPillLeft().roundToPx()
+                            val barRight = if (landscapeChrome) 0 else navPillRight().roundToPx()
                             val placeable = measurable.measure(
-                                if (barRight == 0) constraints
-                                else constraints.copy(maxWidth = (windowWidthPx - barRight - speedBoxRightPx.intValue - 8.dp.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)),
+                                constraints.copy(maxWidth = (windowWidthPx - barRight - maxOf(barLeft, speedBoxRightPx.intValue) - 8.dp.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)),
                             )
                             layout(placeable.width, placeable.height) {
                                 val at = puckScreen.at.value ?: Offset(constraints.maxWidth / 2f, 0f)
@@ -1331,7 +1331,7 @@ fun MapScreen(
                                 // behind it. The pill gives up being centered on the car there.
                                 val speedTop = NavChromeEdges.speedTopPx
                                 val besideSpeed = speedBoxRightPx.intValue > 0 && speedTop > 0 && top + placeable.height > speedTop
-                                val minX = if (besideSpeed) minOf(speedBoxRightPx.intValue + margin, maxX) else margin
+                                val minX = minOf(maxOf(if (besideSpeed) speedBoxRightPx.intValue + margin else margin, barLeft), maxX)
                                 placeable.place(
                                     (at.x - placeable.width / 2f).roundToInt().coerceIn(minX, maxX) - origin.x.roundToInt(),
                                     top - origin.y.roundToInt(),
@@ -1339,7 +1339,7 @@ fun MapScreen(
                             }
                         },
                 ) {
-                    RoadPillText(shownRoad)
+                    RoadPillText(shownRoad, state)
                 }
             }
         }
@@ -1546,67 +1546,24 @@ fun MapScreen(
         // while the along-route results own the bottom slot, and while the step list is open
         // (the sheet reaches the turn banner; they would sit on top of it).
         if (state.navigating && state.results.isEmpty() && !state.showSteps && !state.editingStops) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                // END, not centered: the hold control grows to the LEFT when its mute button slides
-                // out, and a centered column re-centers every sibling on the new width - so opening
-                // it slid the recenter, overview and search buttons sideways (user 2026-09-18).
-                // Pinned to the right edge they stay where they are; every other child is 56 dp
-                // wide, so nothing else changes. (Keeping the pop-out INSIDE the column's bounds
-                // matters as well: Compose does not hit-test a child drawn outside its parent.)
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    // Landscape: the bar is in the left column, so the buttons go to the bottom edge.
-                    .padding(end = navFabEdge(), bottom = if (landscapeChrome) 16.dp else navBarClearance + navFabLift())
-                    .popIn()
-                    .onGloballyPositioned { navFabTopPx.intValue = it.boundsInWindow().top.toInt() },
-            ) {
-                // Whole-route overview (Google's fly-over): camera only, the drive keeps
-                // navigating; Re-center (above, it appears the moment this detaches the
-                // camera) glides straight back into the follow.
-                // A second press while the overview shows goes back to the follow (issue #631: it
-                // re-ran the fit, which read as the map jerking and then settling again).
-                app.vela.ui.nav.NavFab(
-                    onClick = {
-                        if (state.inNavOverview) { vm.recenterNav(); navRecenterTick++ }
-                        else { vm.navOverview(); navOverviewTick++ }
-                    },
-                    modifier = Modifier.dpadHighlight(CircleShape),
-                ) {
-                    if (state.inNavOverview) Icon(Sym.ZoomInMap, contentDescription = stringResource(R.string.mapscreen_recenter))
-                    else Icon(Sym.ZoomOutMap, contentDescription = stringResource(R.string.nav_overview))
-                }
-                // With pause in the bar, this slot is plain mute: one button, one meaning, no
-                // pop-out to reach past. Otherwise the two hold controls share one button here
-                // (tap opens, second tap pauses, long press mutes).
-                if (navPauseInBar) {
-                    // The glyph is the state; a tap opens the three voice choices (issue 735).
-                    app.vela.ui.nav.NavVoiceButton(muted = state.voiceMuted, onVoice = vm::setVoiceMode)
-                } else {
-                    app.vela.ui.nav.NavHoldControls(
-                        paused = state.navPaused,
-                        muted = state.voiceMuted,
-                        onPause = vm::toggleNavPause,
-                        onVoice = vm::setVoiceMode,
+            NavButtons(
+                state, vm, landscapeChrome, navBarClearance, navPauseInBar,
+                onOverview = {
+                    if (state.inNavOverview) { vm.recenterNav(); navRecenterTick++ }
+                    else { vm.navOverview(); navOverviewTick++ }
+                },
+                onSearch = {
+                    // Three things have to line up for this panel to appear, and when it does
+                    // not the driver just sees a button that does nothing (user 2026-09-18).
+                    android.util.Log.d(
+                        "VelaNavSearch",
+                        "search FAB: opening=${!navSearchOpen} navigating=${state.navigating} " +
+                            "results=${state.results.size} steps=${state.showSteps} stops=${state.editingStops}",
                     )
-                }
-                app.vela.ui.nav.NavFab(
-                    onClick = {
-                        // Three things have to line up for this panel to appear, and when it does
-                        // not the driver just sees a button that does nothing (user 2026-09-18).
-                        android.util.Log.d(
-                            "VelaNavSearch",
-                            "search FAB: opening=${!navSearchOpen} navigating=${state.navigating} " +
-                                "results=${state.results.size} steps=${state.showSteps} stops=${state.editingStops}",
-                        )
-                        navSearchOpen = !navSearchOpen
-                        if (!navSearchOpen) focusManager.clearFocus()
-                    },
-                    modifier = Modifier.dpadHighlight(CircleShape),
-                ) { Icon(Sym.Search, contentDescription = stringResource(R.string.place_search_along_route)) }
-            }
+                    navSearchOpen = !navSearchOpen
+                    if (!navSearchOpen) focusManager.clearFocus()
+                },
+            )
         }
 
         GpsLostChip(state, puckScreen, navBarClearance)
@@ -2644,8 +2601,105 @@ private val NAV_LAND_EDGE_DP = 8.dp
  *  past the speed box. */
 private val NAV_LAND_ROAD_START_DP = 190.dp
 
-/** The drive's lower-left corner: the speed box, or the Re-center pill while the camera is away
- *  from the car. One call from MapScreen, which has no room for the two. */
+/**
+ * The drive's round buttons: whole route, voice and search, with the speed over them in portrait.
+ * Portrait stacks them up the right edge from the trip bar. Landscape is too short for a stack
+ * beside the route bar, so they are a row along the top there, from right to left.
+ */
+@Composable
+private fun BoxScope.NavButtons(
+    state: MapUiState,
+    vm: MapViewModel,
+    landscape: Boolean,
+    barClearance: androidx.compose.ui.unit.Dp,
+    pauseInBar: Boolean,
+    onOverview: () -> Unit,
+    onSearch: () -> Unit,
+) {
+    val overview: @Composable () -> Unit = {
+        // Whole-route overview (Google's fly-over): camera only, the drive keeps navigating;
+        // Re-center glides straight back into the follow. A second press while the overview shows
+        // goes back to the follow (issue #631: it re-ran the fit, which read as the map jerking
+        // and then settling again).
+        app.vela.ui.nav.NavFab(onClick = onOverview, modifier = Modifier.dpadHighlight(CircleShape)) {
+            if (state.inNavOverview) Icon(Sym.ZoomInMap, contentDescription = stringResource(R.string.mapscreen_recenter))
+            else Icon(Sym.ZoomOutMap, contentDescription = stringResource(R.string.nav_overview))
+        }
+    }
+    val voice: @Composable () -> Unit = {
+        // With pause in the bar, this slot is plain mute: one button, one meaning, no pop-out to
+        // reach past. Otherwise the two hold controls share one button here (tap opens, second tap
+        // pauses, long press mutes).
+        if (pauseInBar) {
+            // The glyph is the state; a tap opens the three voice choices (issue 735).
+            app.vela.ui.nav.NavVoiceButton(muted = state.voiceMuted, onVoice = vm::setVoiceMode)
+        } else {
+            app.vela.ui.nav.NavHoldControls(
+                paused = state.navPaused,
+                muted = state.voiceMuted,
+                onPause = vm::toggleNavPause,
+                onVoice = vm::setVoiceMode,
+            )
+        }
+    }
+    val search: @Composable () -> Unit = {
+        app.vela.ui.nav.NavFab(onClick = onSearch, modifier = Modifier.dpadHighlight(CircleShape)) {
+            Icon(Sym.Search, contentDescription = stringResource(R.string.place_search_along_route))
+        }
+    }
+    val window = androidx.compose.ui.platform.LocalView.current
+    val measured = Modifier.onGloballyPositioned {
+        val at = it.boundsInWindow()
+        navFabTopPx.intValue = at.top.toInt()
+        navFabRowPx.intValue = if (landscape) (window.rootView.width - at.left).toInt() else 0
+    }
+    if (landscape) Row(
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .navigationBarsPadding()
+            .statusBarsPadding()
+            .then(with(app.vela.ui.nav.NavRouteBar) { Modifier.navCutoutEnd() })
+            .padding(end = navFabEdge(), top = 12.dp)
+            .popIn()
+            .then(measured),
+    ) {
+        search()
+        voice()
+        overview()
+    } else Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        // END, not centered: the hold control grows to the LEFT when its mute button slides
+        // out, and a centered column re-centers every sibling on the new width - so opening
+        // it slid the recenter, overview and search buttons sideways (user 2026-09-18).
+        // Pinned to the right edge they stay where they are; every other child is 56 dp
+        // wide, so nothing else changes. (Keeping the pop-out INSIDE the column's bounds
+        // matters as well: Compose does not hit-test a child drawn outside its parent.)
+        horizontalAlignment = Alignment.End,
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(end = navFabEdge(), bottom = barClearance)
+            .popIn()
+            .then(measured),
+    ) {
+        if (app.vela.ui.SpeedDisplay.on.value && state.mySpeed != null) SpeedWidget(
+            speedMps = state.mySpeed,
+            limitKmh = state.speedLimitKmh ?: state.speedLimitOverlayKmh,
+            imperial = Units.imperial.value,
+            upcomingLimitKmh = state.upcomingSpeedLimitKmh,
+            upcomingDistM = state.upcomingSpeedLimitDistM,
+            stacked = true,
+        )
+        overview()
+        voice()
+        search()
+    }
+}
+
+/** The drive's lower-left corner: in landscape the speed box, or the Re-center pill while the camera is away
+ *  from the car. In portrait a drive's speed is over the buttons ([NavButtons]). One call from
+ *  MapScreen, which has no room for the two. */
 @Composable
 private fun BoxScope.NavCorner(
     state: MapUiState,
@@ -2668,10 +2722,10 @@ private fun BoxScope.NavCorner(
     if (navAway) app.vela.ui.nav.NavRecenterPill(
         onClick = onRecenter,
         modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding()
-            .padding(start = if (landscapeChrome) besideStart else 16.dp, bottom = if (landscapeChrome) 16.dp else navBarClearance),
+            .padding(start = if (landscapeChrome) besideStart else maxOf(16.dp, navPillLeft()), bottom = if (landscapeChrome) 16.dp else navBarClearance),
     )
     val drivingBox = drivingBar && state.myLocation != null
-    if (!navAway && app.vela.ui.SpeedDisplay.on.value && (((state.navigating && !state.showSteps && !state.editingStops) && state.mySpeed != null) || movingFree || drivingBox)) {
+    if (!navAway && app.vela.ui.SpeedDisplay.on.value && (landscapeChrome || !state.navigating) && (((state.navigating && !state.showSteps && !state.editingStops) && state.mySpeed != null) || movingFree || drivingBox)) {
         SpeedWidget(
             speedMps = state.mySpeed,
             limitKmh = postedLimitKmh,
@@ -2686,7 +2740,7 @@ private fun BoxScope.NavCorner(
                 // scale bar yields the spot while the box is there.
                 .padding(
                     start = if (beside) besideStart else 16.dp,
-                    bottom = if (beside) 16.dp else if (state.navigating) navBarClearance else if (drivingBar) drivingClearance else 16.dp + chromeLift,
+                    bottom = if (beside) 16.dp else if (drivingBar) drivingClearance else 16.dp + chromeLift,
                 )
                 .popIn(),
         )
@@ -6758,11 +6812,14 @@ private val speedBoxRightPx = androidx.compose.runtime.mutableIntStateOf(0)
 private val navBarRightPx = androidx.compose.runtime.mutableIntStateOf(0)
 /** The top of the nav button column, in window px: the compass sits on it, as the column's first button. */
 internal val navFabTopPx = androidx.compose.runtime.mutableIntStateOf(0)
+/** In landscape, where the buttons are a row, how far the row reaches in from the right edge of the
+ *  window, in px; 0 for the column. */
+internal val navFabRowPx = androidx.compose.runtime.mutableIntStateOf(0)
 
 /** The road name in the floating pill: street words shortened as a sign does it (issue #837),
  *  the text shrunk to 80 percent before it is cut with an ellipsis. */
 @Composable
-private fun RoadPillText(name: String) {
+private fun RoadPillText(name: String, state: MapUiState) {
     val text = remember(name) { app.vela.core.util.RoadNameShort.shorten(name) }
     val scale = remember(text) { androidx.compose.runtime.mutableFloatStateOf(1f) }
     val style = MaterialTheme.typography.titleMedium
@@ -6770,20 +6827,47 @@ private fun RoadPillText(name: String) {
     // under the arrow for it.
     val dens = LocalDensity.current
     val pillKey = dens.density * 100f + dens.fontScale
-    Text(
-        text,
-        style = style,
-        fontSize = style.fontSize * scale.floatValue,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { if (it.hasVisualOverflow && scale.floatValue > 0.8f) scale.floatValue = (scale.floatValue * 0.94f).coerceAtLeast(0.8f) },
+    // The road's number is its shield in front of the name; a label that is only the number is
+    // the shield alone. The pill keeps its height and its room: the shield is drawn to fit the
+    // line and the name gives up the width.
+    val ref = navRoadRef(state)
+    val named = ref == null || app.vela.core.nav.TurnCard.routeKey(text) != app.vela.core.nav.TurnCard.routeKey(ref)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .onSizeChanged { NavChromeEdges.pill(it.height, pillKey); NavChromeEdges.pillWidthPx = it.width }
             .padding(horizontal = 14.dp, vertical = 6.dp),
-    )
+    ) {
+        if (ref != null) androidx.compose.runtime.CompositionLocalProvider(
+            LocalDensity provides androidx.compose.ui.unit.Density(dens.density * PILL_SHIELD, dens.fontScale),
+        ) {
+            app.vela.ui.nav.RouteShield(if (named) ref else text, ink = MaterialTheme.colorScheme.primary, dim = MaterialTheme.colorScheme.primary)
+        }
+        if (ref != null && named) Spacer(Modifier.width(6.dp))
+        // With no name the line still has its height.
+        Text(
+            if (named) text else "",
+            style = style,
+            fontSize = style.fontSize * scale.floatValue,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (it.hasVisualOverflow && scale.floatValue > 0.8f) scale.floatValue = (scale.floatValue * 0.94f).coerceAtLeast(0.8f) },
+        )
+    }
+}
+
+/** The size a shield is drawn at in the road-name pill, against the turn card's: 34 dp becomes 23,
+ *  inside the name's 24 sp line. */
+private const val PILL_SHIELD = 0.68f
+
+/** The number of the road being driven, for its shield beside the name; null for none, a historic
+ *  route or a road's administrative ID (`TurnCard.currentShield`). */
+private fun navRoadRef(state: MapUiState): String? {
+    val m = state.activeRoute?.maneuvers?.getOrNull(state.nav.stepIndex - 1) ?: return null
+    return app.vela.core.nav.TurnCard.currentShield(m.shieldRefAt(m.distanceMeters - state.nav.distanceToNextManeuver), rerouting = false, signs = emptyList())
 }
 
 @Composable
@@ -6794,9 +6878,13 @@ private fun SpeedWidget(
     upcomingLimitKmh: Double? = null,
     upcomingDistM: Double? = null,
     modifier: Modifier = Modifier,
+    stacked: Boolean = false, // the sign over the speed, as wide as the buttons under it
 ) {
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { speedBoxRightPx.intValue = 0 } }
-    val modifier = modifier.onGloballyPositioned { c ->
+    androidx.compose.runtime.DisposableEffect(stacked) {
+        if (stacked) { NavChromeEdges.speedTopPx = 0; NavChromeEdges.speedRightPx = 0 }
+        onDispose { speedBoxRightPx.intValue = 0 }
+    }
+    val modifier = if (stacked) modifier.width(56.dp) else modifier.onGloballyPositioned { c ->
         val at = c.positionInWindow()
         speedBoxRightPx.intValue = (at.x + c.size.width).roundToInt()
         // The drive camera keeps the arrow above the box once large text widens it under the arrow.
@@ -6840,11 +6928,7 @@ private fun SpeedWidget(
         shadowElevation = 4.dp,
         modifier = modifier,
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-        ) {
+        SpeedBoxLayout(stacked) {
             if (limitDisp != null) {
                 // The American rectangle in the US, the red ring elsewhere, the UK's miles included.
                 if (app.vela.core.nav.RegionRules.rectangleSpeedSign(app.vela.ui.Units.region, imperial)) {
@@ -6882,6 +6966,21 @@ private fun SpeedWidget(
             }
         }
     }
+}
+
+/** The speed box's parts side by side, or [stacked] over each other. */
+@Composable
+private fun SpeedBoxLayout(stacked: Boolean, content: @Composable () -> Unit) {
+    if (stacked) Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
+    ) { content() }
+    else Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+    ) { content() }
 }
 
 /** The next limit change on the route and the distance to it, beside the limit sign: a smaller
@@ -7029,7 +7128,10 @@ internal fun barRoadName(state: MapUiState): String? {
     val road = navRoadLabel(state) ?: return null
     val shown = if (state.roadNameLatin.isEmpty()) road
     else app.vela.core.voice.SpokenScript.forDisplay(road, app.vela.ui.AppLocale.effective().language, state.roadNameLatin)
-    return app.vela.core.util.RoadNameShort.shorten(shown)
+    val short = app.vela.core.util.RoadNameShort.shorten(shown)
+    val ref = navRoadRef(state) ?: return short
+    val key = app.vela.core.nav.TurnCard.routeKey(ref)
+    return if (app.vela.core.nav.TurnCard.routeKey(short) == key) short else "$ref \u00b7 $short"
 }
 
 /**

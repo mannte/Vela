@@ -734,13 +734,15 @@ internal class NavFramer {
             speedTopPx = 0.0, speedRightPx = 0.0, arrowHalfPx = 0.0,
         )
         val speedOn = app.vela.ui.SpeedDisplay.on.value && NavChromeEdges.speedTopPx > 0 && NavChromeEdges.speedRightPx > 0
+        val barLeft = app.vela.ui.nav.NavRouteBar.leftDp.floatValue
         // The drive's button column, measured by its top; the compass stands 56 + 10 dp over it.
         val fabTop = navFabTopPx.intValue
         val pillW = NavChromeEdges.pillWidthPx
         roomUpdate(
             nowMs, mapWidthPx / d, mapHeightPx / d, topPx / d, (bottom / d).toFloat(),
-            if (speedOn) NavChromeEdges.speedRightPx / d else 0f,
-            if (speedOn) NavChromeEdges.speedTopPx / d else 0f,
+            // The route bar at the left edge is a corner too, as tall as the map under the card.
+            if (speedOn) NavChromeEdges.speedRightPx / d else barLeft,
+            if (speedOn) NavChromeEdges.speedTopPx / d else if (barLeft > 0f) (topPx / d).coerceAtLeast(1f) else 0f,
             if (fabTop > 0) mapWidthPx / d - NAV_FAB_COLUMN_DP.value - app.vela.ui.nav.NavRouteBar.insetDp.floatValue else 0f,
             if (fabTop > 0) (fabTop / d - COMPASS_STEP_DP).coerceAtLeast(1f) else 0f,
             NavFraming.ARROW_HALF_PX * app.vela.ui.PuckStyle.phoneScale() / d + NavFraming.MARGIN_DP.toFloat(),

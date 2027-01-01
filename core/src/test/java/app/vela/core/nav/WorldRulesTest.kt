@@ -208,4 +208,21 @@ class WorldRulesTest {
             assertTrue("$lang: $second", second.isNotBlank() && second != third)
         }
     }
+
+    @Test fun theSpeedSignFollowsTheCountryTheCarIsIn() {
+        fun at(lat: Double, lng: Double) = app.vela.core.model.LatLng(lat, lng)
+        // City centers, an American phone and a German one.
+        for (p in listOf(at(52.37, 4.90), at(51.51, -0.13), at(19.43, -99.13), at(43.65, -79.38), at(-33.87, 151.21), at(35.68, 139.69))) {
+            if (RegionRules.rectangleAt(p) != null) assertFalse("$p", RegionRules.rectangleSpeedSign("US", imperial = true, at = p))
+        }
+        assertFalse(RegionRules.rectangleSpeedSign("US", imperial = true, at = at(52.37, 4.90)))
+        for (p in listOf(at(38.54, -121.74), at(40.71, -74.01), at(41.88, -87.63), at(29.76, -95.37), at(39.74, -104.99), at(21.31, -157.86), at(18.47, -66.11), at(61.22, -149.90)))
+            assertTrue("$p", RegionRules.rectangleSpeedSign("DE", imperial = false, at = p))
+        // Near a border the boxes do not tell, and the phone's region decides.
+        for (p in listOf(at(43.65, -79.38), at(49.28, -123.12), at(31.69, -106.42), at(42.31, -83.04), at(45.50, -73.57), at(46.52, -84.35), at(48.43, -123.37), at(48.38, -89.25), at(25.67, -100.31))) {
+            assertTrue("$p", RegionRules.rectangleAt(p) == null)
+            assertFalse("$p", RegionRules.rectangleSpeedSign("CA", imperial = false, at = p))
+            assertTrue("$p", RegionRules.rectangleSpeedSign("US", imperial = true, at = p))
+        }
+    }
 }

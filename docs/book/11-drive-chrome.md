@@ -6,7 +6,7 @@ This chapter covers what is drawn on and around the map during a drive. What the
 when it reroutes, is [chapter 4](04-navigation.md).
 
 - Around the map: a turn banner on top, a bottom bar with End, the trip figures and Pause, the
-  step list behind it, round buttons on the right edge, the compass, a speed box, the current
+  step list behind it, round buttons on the right edge with your speed over them, the compass, the current
   road's name, and an optional road-ahead bar on the left edge.
 - On the map: the route line, the arrow, white callouts for the cross streets ahead, a blue one
   on the street you turn onto, a green one with your exit number, the lights and stop signs
@@ -50,7 +50,7 @@ right-to-left language.
 
 The card leads with where you are going and is laid out the way Google's is, at Google's text
 sizes: green by day and teal at night, and a swiped-ahead step on Google's gray with no "Then"
-tab, no "Preview" line and no shield for the road the car is on. With Material You colors on, the card takes the wallpaper's colors. It has a large arrow on the left, then the distance, the exit tab
+tab and no "Preview" line. With Material You colors on, the card takes the wallpaper's colors. It has a large arrow on the left, then the distance, the exit tab
 and shields on a row of their own, and the place in large type. A turn shows the road ("W Covell Blvd", the "Blvd" smaller) and one small line for
 what follows it ("toward Downtown"). "Turn right onto" is not shown; the arrow says it. An exit
 or a ramp shows the exit tab ("4A" in an outlined box with an arrow to the exit's side) and the
@@ -115,22 +115,20 @@ next turn has a lane choice, the card shows the road the car is on now (`LaneAhe
 `LaneNowStrip`): its lanes, and its own markings where the map has them, every lane straight where
 it does not. A lane only gets a turn arrow once it turns.
 
-Each lane is one of three. Filled blue: be in it, because it leads into the lanes the junction
-wants, or, before the exit lane has begun, it is the lane the exit lane opens from. Dashed: one
-lane over, and fine until 800 m before a freeway junction (100 m in town), which the card counts
-down. Gray: the rest. The card shows this from 300 m before a city junction, and before a freeway
-one from 2 km or 60 seconds of travel, whichever is further.
+The work is split between the card and the map. The card has one row: the lanes at the junction, the
+ones to use filled blue, the rest gray. The map draws the road you are on now. A lane is blue there
+when it leads into the lanes the junction wants, or, before the exit lane has begun, when it is the
+lane the exit lane opens from. Both show from 300 m before a city junction, and before a freeway one
+from 2 km or 60 seconds of travel, whichever is further.
 
 Where the lanes change come from the downloaded region of the area: a lookup every 30 m along the
 route reads the `lanes` and `turn:lanes` of the one-way road under it, once per route. Where the
 map has no lane count (no region downloaded, a road nobody tagged, a two-way road) Vela shows no
-lanes at all: a guess can send you to a lane that is not there. Under the row a small one previews the
-junction's lanes; two junctions close together (an exit, then a keep on the ramp) show as steps,
-the road now framed, then each junction and how far it is.
+lanes at all: a guess can send you to a lane that is not there.
 
-The map draws the same lanes on the road ahead: a road surface with its edges and lane lines, and a
+The map's lanes are a road surface with its edges and lane lines, and a
 blue band over the lanes to be in. It is a drawing laid along the route, wider than the real road
-(three times before a freeway junction, twice in town), because at true size a lane is about 8 dp
+(four times before a freeway junction, twice in town), because at true size a lane is about 8 dp
 across at freeway zoom. The surface is opaque and hides the map's own road, so the two never have
 to line up. The route and your arrow run down the lane to be in: of the blue lanes, the one on the
 side of the turn after this one when that follows soon, else the rightmost (the leftmost where
@@ -138,8 +136,9 @@ traffic drives on the left). Each lane keeps its place from where it begins to w
 exit lane opens at the outer edge, runs along beside the road and bends away at its exit, with a
 thick block marking between it and your lanes. Where a second exit lane is added, the first keeps
 to the outside and the new one opens between it and the road. A slip road comes in the same way. At the split
-the blue goes on along your route and the other lanes follow their own road, fading out. The camera tilts to 60 degrees while it shows and comes half a zoom
-level closer for the last 500 m. The car's card gets the same row as its lane image.
+the blue goes on along your route and the other lanes follow their own road, fading out. The camera tilts to 60 degrees while it shows. Far off it stands back,
+so the split comes into view under the card at about 640 m, and it moves closer from there to the
+last 300 m. The car's card gets the lanes of the road you are on as its lane image.
 
 While a faster route is on offer the map shows it in green: its line from where it leaves yours,
 the lanes that lead onto it beside your blue ones, and the time it saves on a label at the split.
@@ -219,11 +218,10 @@ road ahead can run toward any edge of the screen. With "Zoom to the next turn" o
 from the next turn (below).
 
 "Current road name" (Settings > Navigation) puts the name under the arrow (the default), above
-the bar, inside the bar, or nowhere. Under the arrow it stays clear of the speed readout, so a
-long name beside a wide readout sits to its right instead of behind it. Away from the car (a
-pan, a pinch, a step preview) the name
-hides and a Re-center pill takes the speed box's place. It shows the road's own name where it
-has one, as the street signs do: "W Covell Blvd", with the route number on the turn card's chip.
+the bar, inside the bar, or nowhere. It stays between the road-ahead bar and the buttons. Away from
+the car (a pan, a pinch, a step preview) the name hides and a Re-center pill shows at the bottom
+left. It shows the road's own name where it has one, as the street signs do: "W Covell Blvd", with
+the route number as a small shield in front.
 An Interstate, a named freeway ("Capital City Freeway" reads "US 50"), or a road whose name is
 only its number in words, shows the number. An expressway or a parkway keeps its name, because
 many are known by nothing else; "Road numbers first" under Navigation puts the number on every
@@ -345,7 +343,8 @@ yield in a collision. The white ones yield to cameras, lights, stop signs and pl
 ### The road-ahead bar
 
 "Road ahead bar" (Settings > Navigation, off by default) draws the next `WINDOW_M = 5_000` m of
-the route as a strip on the right edge (`RouteBarStrip`), and the round buttons move in beside it. "Road ahead bar on the car screen" (off by
+the route as a strip on the left edge (`RouteBarStrip`), and with the phone on its side on the
+right edge, with the round buttons in a row along the top beside it. "Road ahead bar on the car screen" (off by
 default) draws it on the car screen beside the cards (`CarMapRenderer.drawRouteBar`), whatever the
 phone's switch says. Scaled to a whole long trip, everything
 nearby lands in one pixel. With under 400 m left the bar holds nothing. Once on, it stays up for
@@ -353,13 +352,15 @@ the whole drive, an empty track included, so a bar the driver turned on never lo
 "Hide when nothing is ahead" under it (off by default) hides it while the next 5 km hold no
 traffic, light, sign, crossing, hump, camera or fuel station (`RouteBar.Model.shown`).
 
-- Congestion is painted on the track in amber, red and dark red.
+- Congestion is painted on the track in amber, red and dark red. "+7" beside a jam is the minutes it
+  costs, from the jams Google names in the route's reply. Light congestion it does not name has no
+  number.
 - Lights and stop signs sit on the track as the map's own glyphs, the light's housing and the
   stop sign's octagon, 16 dp tall. Cameras, level crossings and speed humps are badges beside
   it, so a badge never covers congestion.
 - With "Warn before the speed limit drops" on, a sharp drop in the limit is the new limit's sign
-  beside the track: a black-edged rectangle in the US, a red-ring disc elsewhere, the UK's
-  miles included, as on the speed box ([chapter 4](04-navigation.md)).
+  beside the track: a black-edged rectangle in the US, a red-ring disc elsewhere, by the country the
+  car is in, as on the speed box ([chapter 4](04-navigation.md)).
 - A mark must lie within 40 m of the line, and a plate camera must face the route
   ([chapter 3](03-cameras.md)).
 - Marks within `PIN_MERGE_M = 60` m merge, and the kind that says most wins: limit drop, camera,
@@ -376,8 +377,6 @@ minutes it adds and its price, and "Add stop" puts it in the drive. Prices exist
 and the UK (the government's file); elsewhere the card says "Price unknown". The stations come from
 a downloaded region's places, read 10 km of route at a time, or from a Google search where no region
 is downloaded. The car screen's bar does not show them yet.
-
-On the phone the bar is portrait only, since landscape has no room for it beside the buttons.
 
 ### Whose stop sign it is
 

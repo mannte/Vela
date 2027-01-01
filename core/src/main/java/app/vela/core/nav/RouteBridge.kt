@@ -319,7 +319,7 @@ object RouteBridge {
             distanceMeters = cum.last(),
             durationSeconds = duration,
             durationInTrafficSeconds = ratio?.let { duration * it },
-            trafficSpans = old.trafficSpans.mapNotNull { s -> moved(s.startMeters, s.lengthMeters, j.oldM, shift)?.let { (a, l) -> TrafficSpan(s.level, a, l) } },
+            trafficSpans = old.trafficSpans.mapNotNull { s -> moved(s.startMeters, s.lengthMeters, j.oldM, shift)?.let { (a, l) -> TrafficSpan(s.level, a, l, s.delaySeconds) } },
             limitSpans = old.limitSpans.mapNotNull { s -> moved(s.startMeters, s.lengthMeters, j.oldM, shift)?.let { (a, l) -> LimitSpan(a, l, s.kmh) } },
             typicalLowSeconds = null,
             typicalHighSeconds = null,

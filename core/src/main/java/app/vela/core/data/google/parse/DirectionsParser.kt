@@ -115,7 +115,7 @@ object DirectionsParser {
             durationSeconds = typicalDur,
             durationInTrafficSeconds = trafficDur,
             summary = summary.atPath(P, "summaryText", 1).str(),
-            trafficSpans = parseTrafficSpans(route, P),
+            trafficSpans = app.vela.core.nav.JamDelays.mark(parseTrafficSpans(route, P), runCatching { parseJams(route, P) }.getOrDefault(emptyList())),
             typicalLowSeconds = typicalLow,
             typicalHighSeconds = typicalHigh,
             exitSigns = runCatching { exitSigns(route) }.getOrDefault(emptyList()),
@@ -141,6 +141,18 @@ object DirectionsParser {
         }
         return strings(advisories).any { "/advisory/" in it && "toll" in it.substringAfterLast('/').lowercase() }
     }
+
+    /** The jams the reply names, each with its delay: `route[3][3]` and `route[3][7]` are lists of
+     *  cards ("Slowdown on J St", "8-min delay") whose `[21]` holds `[0][0]` the delay in seconds and
+     *  `[2]` `[startMeters, lengthMeters]`. One jam can be in either list. Calibrated 2027-01-01
+     *  against Mumbai; a reply with no jam worth a card has neither list. */
+    private fun parseJams(route: JsonElement, P: Map<String, List<Int>>): List<app.vela.core.nav.JamDelays.Jam> =
+        listOf(route.atPath(P, "jams", 3, 3), route.atPath(P, "jamsMore", 3, 7)).flatMap { it.arr().orEmpty() }.mapNotNull { c ->
+            val delay = c.atPath(P, "jamDelay", 21, 0, 0).dbl() ?: return@mapNotNull null
+            val start = c.atPath(P, "jamStart", 21, 2, 0).dbl() ?: return@mapNotNull null
+            val len = c.atPath(P, "jamLength", 21, 2, 1).dbl() ?: return@mapNotNull null
+            app.vela.core.nav.JamDelays.Jam(start, len, delay).takeIf { delay > 0.0 && len > 0.0 }
+        }.distinct()
 
     /** Per-segment live traffic: `route[3][5][0]` is a list of `[level, startMeters,
      *  lengthMeters]` — only the congested stretches (free-flow gaps are omitted).

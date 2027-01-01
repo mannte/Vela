@@ -422,11 +422,10 @@ Each says what a check would look at. Take one off the list when it has been see
 
 #### Lanes for the road under the car
 
-- The turn card, the car's lane image and the map's lane band show the lanes of the road the car
-  is on near a lane decision, with the usable ones filled and the ones fine for now dashed (SPEC
-  10.2, Lanes ahead, dial `lanesNow`): unit tests and a simulated drive. Not yet seen on a real
+- The map's lane band and the car's lane image show the lanes of the road the car is on near a lane
+  decision, and the turn card the junction's (SPEC 10.2, Lanes ahead, dial `lanesNow`): unit tests and a simulated drive. Not yet seen on a real
   drive: a freeway exit with a downloaded region (the exit lane appears where it begins), an exit
-  then a keep on the ramp (the steps), and whether the drawn road, wider than the real one, reads
+  then a keep on the ramp, and whether the drawn road, wider than the real one, reads
   well beside a parallel road.
 - A faster route in green on the drive's map, with its lanes and the time it saves (SPEC 10.2,
   Lanes ahead, dial `fasterOnMap`): unit tests and a made-up offer on a simulated drive. Not yet
@@ -434,6 +433,11 @@ Each says what a check would look at. Take one off the list when it has been see
 - The route bar that scrolls, with fuel stations to tap (SPEC 10.2, `RouteBarPlaces`): unit tests
   and simulated drives with a downloaded region. Not yet seen: a real drive, a region not
   downloaded, and a keypad. The car screen's bar neither scrolls nor shows stations.
+
+- The minutes beside a jam on the route bar (SPEC 10.2, `JamDelays`): unit tests
+  and a recorded reply. Not yet seen on a real drive through a jam.
+- The speed sign by the country the car is in (SPEC 4.7, dial `speedSignByPlace`): unit tests and a
+  simulated drive. Not yet seen on a real border crossing.
 
 #### Leaving a lot, and re-checks
 
@@ -473,7 +477,7 @@ Each says what a check would look at. Take one off the list when it has been see
   `googleLatinDepartM`): unit tests and the Riyadh line in the naming studies and the world
   drives. Not yet seen on a phone or a drive: look at the preview's first line on a trip starting
   on an Arabic-named street, and for a start street given the name of a street Google only crosses.
-- The speed limit sign follows the phone's region: the red ring in the UK in mph, the "SPEED
+- Near a border and before the first fix the speed limit sign follows the phone's region: the red ring in the UK in mph, the "SPEED
   LIMIT" rectangle only in the US (SPEC 4.7, the speed box, dial `speedSignByRegion`): unit tests
   and a compile. Not yet seen on a phone, a car screen or the route bar with the region set to GB.
 - On a UK phone English says yards and "At junction 9, take the exit", and the card and the

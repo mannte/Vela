@@ -541,6 +541,8 @@ them one at a time.
 | `start`, `end` | `summary[7][3][2]`, `summary[7][3][3]` | `[_, _, lat, lng]` |
 | `summaryText` | `summary[1]` | |
 | `spans` | `route[3][5][0]` | `[level, startMeters, lengthMeters]`, congested stretches only |
+| `jams`, `jamsMore` | `route[3][3]`, `route[3][7]` | cards of the jams on the route ("Slowdown on J St", "8-min delay"), absent with none |
+| `jamDelay`, `jamStart`, `jamLength` | card `[21][0][0]`, `[21][2][0]`, `[21][2][1]` | seconds lost in the jam, and where it lies in meters along the route |
 | `legEnd`, `legEndSide` | `leg[4]`, `legEnd[3][0][15]` | a leg's end block, its address first, and in it the code of the destination's side: 1 left, 2 right, beside "Destination will be on the left" in the reply's language. A block with no side has null at `[3]` (`DirectionsParser.legSides`, `Route.googleLegSides`; 4.6, Guidance). The live health probe's `directions-arrive-side` asks a Davis fixture trip and fails when no route carries a side |
 | `advisories` | `summary[9]` | the route's notes, each `[1, text, ..., [_, _, _, _, [[iconUrl, ...], ...]]]`; null with none. A note whose icon is `.../directions/advisory/svg/toll2.svg` ("This route has tolls.") sets `Route.tolls` `MAY_HAVE_TOLLS` (`DirectionsParser.tolled`, read by the icon so any language works). The live health probe's `directions-tolls` asks a Wilmington, DE to Baltimore trip and fails when no route carries it |
 
@@ -4839,9 +4841,9 @@ leaves visible. At the default display and font size the frame is unchanged.
   the speed's zoom takes no pull-back. With Zoom to the next turn on, the arrow slides off that
   place away from the next turn (below).
 - The bottom chrome is the bar's top edge, the road-name pill when it sits above the bar
-  (`BAR_PILL_GAP_DP`, 10 dp, over it), and the speed box once its right edge reaches the arrow's
-  column (`ARROW_HALF_PX`, 101 px, times the arrow size). At default size the box stays in the
-  corner and does not count.
+  (`BAR_PILL_GAP_DP`, 10 dp, over it). In portrait a drive's speed stands over the buttons at the
+  right edge and does not count; a speed box at the bottom left would, once its right edge reached
+  the arrow's column (`ARROW_HALF_PX`, 101 px, times the arrow size).
 - The phone's arrow is 202 px times the arrow size, times `PuckStyle.screenFit`: the screen's
   short side over 1080 px, at most 1 and at least 0.4. A screen 1080 px wide or more keeps the
   202 px; on an 800 by 480 screen the arrow is 90 px instead of 42% of the width. The car screen
@@ -4901,7 +4903,7 @@ Zoom to the next turn (`ZoomToTurn`, Settings > Navigation, off by default; issu
   the arrow and the bar, and at z15.8, 100 dp is 107 m, a Davis block and its cross street. The
   zoom then frames the turn from where the arrow is drawn, each side's room counted on its own,
   and what still does not fit is taken by zooming out.
-- The speed box (bottom left, its measured right and top edges) and the drive's button column
+- The route bar (the left `NavRouteBar.leftDp`, from the turn card down) and the drive's button column with the speed on it
   (`NAV_FAB_COLUMN_DP` in from the right, from the compass 66 dp over the column's measured top,
   `navFabTopPx`) are corners: map behind the arrow ends at them, and the arrow's footprint stays
   clear of them, widened to half the road-name pill's measured width (`NavChromeEdges.pillWidthPx`)
@@ -5179,13 +5181,16 @@ unit without Android Auto. `DrivingMode.on` (`ui/DrivingMode.kt`) is memory only
 - The speed box (`NavCorner`) shows from the first fix, standing still too, above the bar in
   portrait (the bar's measured height, `DrivingBar.heightPx`, plus 16 dp) and right of it
   in landscape (`DrivingBar.rightPx` plus 10 dp), under "Show speed and speed limit".
-- The limit sign beside the speed, on the phone, the car and the route bar, follows the phone's
-  region (`RegionRules.rectangleSpeedSign`, read from the system locale at launch as `Units.region`):
-  the white "SPEED LIMIT" rectangle in the US and its territories, the red ring everywhere else,
-  the UK's miles included. With no region the units decide, the rectangle with miles (switch
-  `speedSignByRegion`, off restores that). "Use miles" defaults on where roads are signed in miles
+- The limit sign with the speed, on the phone, the car and the route bar
+  (`RegionRules.rectangleSpeedSign`), is the white "SPEED LIMIT" rectangle in the US and its
+  territories and the red ring everywhere else, the UK's miles included. The latest fix says where
+  the car is (`RegionRules.here`, `rectangleAt`, switch `speedSignByPlace`): boxes wholly inside the
+  US say the rectangle, anywhere outside the boxes around it the ring. Between the two, near the
+  Canadian and Mexican borders, and before the first fix, the phone's region decides (the system
+  locale at launch, `Units.region`), and with no region the units, the rectangle with miles (switch
+  `speedSignByRegion`, off goes straight to the units). "Use miles" defaults on where roads are signed in miles
   (`RegionRules.MILES`: US, GB, LR, MM), and on a UK phone a short distance is in yards (4.6, Guidance).
-  None of these knows the country of the road being driven: Vela has no country for a route.
+  Units and wording do not follow the place: Vela has no country for a route.
 - `SearchGates.drivingChrome` says when the chrome draws: the mode on, nothing owning the
   screen (no drive, search page, place, results, directions, steps, pick, replay, arrival,
   Street View, area pick, drawing or resume prompt). `fabChromeOk` is false while it draws, so
@@ -11181,14 +11186,13 @@ or last chip scrolls the row all the way to that end.
   screen height. Past it the card's font scale steps down, by `BANNER_FIT_STEP` (0.9) or down to
   `BANNER_FIT_MIN_STEP` (0.7) for a card far over, never below the default text size, and tries
   one step back up at each new maneuver, never within one, so it cannot flip between two sizes.
-  The distance is one line that shrinks to fit beside the road's shield (`FitText`, started over
+  The distance is one line that shrinks to fit the card (`FitText`, started over
   when its length changes, not on every tick). The instruction stops at `BANNER_HEADLINE_LINES`
   (3) lines.
 - Glance layout (`TurnCardText.of`, `core/nav`): when the step can be taken apart, the card is
   placed as Google's card is (compared step by step on a Davis to Sacramento route, 2026-11-25):
   a 72 dp glyph near the card's edge (6 dp start padding and gap), then a column of the distance
-  (`titleLarge` at 26 sp, regular weight) with the current road's shield beside it (not on a
-  swiped-ahead step, whose card is about a turn down the road: `currentShield`), the chips
+  (`titleLarge` at 26 sp, regular weight) alone on its line (the shield of the road being driven is in the road name's pill), the chips
   row, and one large line (28 sp; a road in medium weight, a sign's towns regular,
   `TurnCardText.towns`; `titleLarge` when compact; at most 2 lines) for where you are going: the
   sizes of Google's text, measured on a 4a. Each name's closing street word is drawn at 0.6 em
@@ -11262,14 +11266,15 @@ or last chip scrolls the row all the way to that end.
 The lanes a junction gives (`Maneuver.lanes`) are the lanes just before it. Shown early, an exit
 lane that begins near the exit reads as a turn, and a driver leaves too soon. So while the next
 step has a lane decision (two or more lanes, some usable and some not, `LaneAhead.decides`), the
-card shows the lanes of the road under the car instead (`LaneAhead.advise`, `LaneNowStrip`), and
-the step's own lanes and Google's lane words stay off the card until then. Dial `lanesNow` (on)
-turns all of it off and brings back the junction's lanes.
+map draws the lanes of the road under the car (`LaneAhead.advise`, `LaneBand`), and the phone's
+card shows one row, the lanes at the junction (`Advice.junction`, `LaneNowStrip`). Until the drawing
+starts, the step's lanes and Google's lane words stay off the card. Dial `lanesNow` (on)
+turns all of it off and brings back the card's own rule for the junction's lanes.
 
 - When: `lanesNowCityM` (300 m) before a city junction; before a freeway one (a ramp, fork, keep
   or merge, or the car at 19.4 m/s or more) `lanesNowFreewayM` (2,000 m) or `lanesNowFreewayS`
   (60 s) of travel, whichever is further.
-- The row is the road under the car: its lane count, and its `turn:lanes` arrows where the map
+- `Advice.now` is the road under the car, for the map and the car's lane image: its lane count, and its `turn:lanes` arrows where the map
   has them, else every lane straight. A lane only has a turn arrow once it really turns.
 - Each lane has a state. USE (filled blue, white arrows): it lines up with a usable lane of the
   junction. The rows line up on the side away from the turn, since lanes are added and dropped
@@ -11278,8 +11283,7 @@ turns all of it off and brings back the junction's lanes.
   left out of the lining up. When no lane lines up (the exit lane has not begun), the lane
   at the turn's side is USE, the one the exit lane opens from. OK (dashed outline): one lane
   change from a USE lane, while more than `lanesOkMinFreewayM` (800 m) or `lanesOkMinCityM`
-  (100 m) remain; the card says how long ("Dashed lanes: change within 1.0 km"). AWAY (gray):
-  the rest.
+  (100 m) remain. AWAY (gray): the rest.
 - The road's lanes come from the installed region files (`RouteEngine.laneProfile`,
   `LaneProfiles`): a road lookup every 30 m along the route's line, the nearest one-way road
   within 12 m heading within 40 degrees of the line, its OSM `lanes` and `turn:lanes`. OsmAnd
@@ -11289,14 +11293,14 @@ turns all of it off and brings back the junction's lanes.
   are bridged. Where the map gives no lane count at the car (untagged, two-way, no covering file)
   nothing shows: no row, no drawing, and the junction's own lanes stay off the card too, since a
   guessed row can send a driver to a lane that is not there.
-- A junction whose lanes differ from the row shows as a small preview row under it ("At the
-  junction"). Two or more decisions within `lanesChainM` (1,000 m) of each other show as steps:
-  the road now, framed, then each junction's lanes with its distance.
+- The card's row has no dashed lanes, no text and no second row: cells 36 dp wide (30 dp on a short
+  screen), smaller when the junction has more lanes than fit. Decisions within `lanesChainM`
+  (1,000 m) after this one are in `Advice.stages`, for the lane the arrow is drawn in.
 - The phone never says which lane the car is in: it has no camera, and GPS is not that precise.
 - The map draws the lanes (`LaneBand`, `LaneBandLayer`): from 60 m behind the car to 150 m past
   the junction, an opaque road surface over the route line, a blue band over the USE lanes, white
   road edges and dashed lane lines, from z14.5, faded in from z15 to z15.7. The basemap draws roads
-  at a width of its own, so the lanes are drawn `lanesBandScale` (3) times their true 3.5 m before a
+  at a width of its own, so the lanes are drawn `lanesBandScale` (4) times their true 3.5 m before a
   freeway junction (a ramp, fork, keep or merge) and `lanesBandScaleCity` (2) times before any
   other, and the surface hides the road under it. It also covers the route's traffic colors.
 - The route's line, and so the car's arrow, runs down the middle of one USE lane
@@ -11338,9 +11342,14 @@ turns all of it off and brings back the junction's lanes.
 - It is worked out again every 200 m of travel and at each step, never per fix. It sits above the
   route line and the turn arrows. Route pieces that arrive during the drive are placed over it, so
   the order is checked every second and the band seated again (`MapLayerOrder.laneBandNeedsSeat`).
-- While it shows the drive camera tilts to `lanesBandTilt` (60 degrees) instead of 55, and in the
-  last `lanesBandZoomM` (500 m) it comes `lanesBandZoom` (0.5) zoom levels closer than the speed's
-  zoom. Zoom to the next turn and a pinched zoom still win.
+- While it shows the drive camera tilts to `lanesBandTilt` (60 degrees) instead of 55. Its zoom
+  follows the distance to the junction (`LaneAhead.zoomStep`): from `lanesBandOutM` (640 m) out it
+  stands `lanesBandOut` (0.45) zoom levels back from the speed's zoom, so the split is under the
+  turn card from there on, in the last `lanesBandZoomM` (300 m) it is `lanesBandZoom` (0.5) levels
+  closer, and between the two it moves evenly, which keeps the split about where it is on screen.
+  Zoom to the next turn and a pinched zoom still win. A wider lens would show more of the road at
+  this tilt, but MapLibre Android 13.6.1 drops `CameraPosition.fov`: `NativeMapView.jumpTo` and
+  `easeTo` do not take it.
 - Android Auto: the card's lane image is the same row (`LaneImage.buildNow`, `CarLaneCard`), a
   lane's directions recommended when it is USE. The car map draws no band.
 - `roadSigns` keeps the ref's label for one route unless the text's has a direction the ref's
@@ -11349,12 +11358,18 @@ turns all of it off and brings back the junction's lanes.
 - Route shields (`RouteShield`) grow with the font scale up to `SHIELD_MAX_SCALE` (1.6), badge and
   number together, so a number fits its badge at any text size. A fixed badge with font-scaled
   digits cut "113" to "11" at 2.0.
-- Away from the car (panned, pinched, previewing a step), `NavRecenterPill` takes the speed box's
-  place and the road name hides.
+- The speed (`SpeedWidget`) stands over the round buttons in portrait, `stacked`: the limit sign over
+  the current speed, 56 dp wide as the buttons are. In landscape it is beside the bar.
+- Away from the car (panned, pinched, previewing a step), `NavRecenterPill` shows at the bottom
+  left, right of the route bar, in landscape in the speed box's place, and the road name hides.
+- The road being driven has its shield in the road name's pill, before the name (`RoadPillText`,
+  `navRoadRef`, `TurnCard.currentShield`), at 0.68 of the turn card's size so the pill keeps its
+  height; a label that is only the number is the shield alone. In the bar it is text before the
+  name ("A10 · Ringweg").
 - The road name (`RoadLabel`, pref `road_label`) defaults to `PUCK`: a pill under the arrow,
-  clamped to the window, and kept right of the speed readout (`speedBoxRightPx` plus 8 dp)
-  whenever its bottom is below the readout's top: with large text the readout is wide and the
-  arrow low enough that a long name slid behind it. The other values are `BAR` (centered above
+  clamped between the route bar (`navPillLeft`) and the button column (`navPillRight`), and in
+  landscape kept right of the speed readout (`speedBoxRightPx` plus 8 dp) whenever its bottom is
+  below the readout's top. The other values are `BAR` (centered above
   the bar), `IN_BAR` (the bar's handle row, `barRoadName`, shortened as the pill is) and `OFF`.
 - What it says is `core/nav/roadLabelAt`, on the phone and in the car, following the leg's
   renames (`Maneuver.roadAt`). A rename with no name and the same route number as the road in
@@ -11404,13 +11419,14 @@ turns all of it off and brings back the junction's lanes.
   GPS provider is off, where a tap opens the location setting.
 - Landscape: the turn card and the bar sit in the left column, `NAV_LAND_EDGE_DP` (8 dp) from the
   safe edge. The speed box and the Re-center pill sit just right of the bar's measured right edge
-  (`navBarRightPx`). The step list's height floor is 64 dp (200 dp in portrait), so it stops
+  (`navBarRightPx`). The round buttons are a row along the top, from right to left: whole route,
+  voice, search, then the compass (`NavButtons`, `navFabRowPx`). The route bar has the right edge. The step list's height floor is 64 dp (200 dp in portrait), so it stops
   under the banner.
-- The route bar (`RouteBarStrip`, placed by `NavRouteBar`) runs down the right edge from under the
-  turn card to over the trip bar. While it shows, the round buttons and the compass move in by
-  `NavRouteBar.insetDp` and up 56 dp (`navFabLift`), over the line of the road name's pill, which
-  keeps clear of the bar (`navPillRight`). It hides under the step list, the stops editor and
-  search results. It draws in portrait only and never in PiP. The car screen has its
+- The route bar (`RouteBarStrip`, placed by `NavRouteBar`) runs down the left edge from under the
+  turn card to over the trip bar, and in landscape down the whole right edge, where the buttons and
+  the compass move in beside it by `NavRouteBar.insetDp`. The track is on the screen's side and the
+  badges toward the map. The road name's pill and Re-center keep clear of it (`leftDp`). It hides
+  under the step list, the stops editor and search results, and is never drawn in PiP. The car screen has its
   own switch on Settings > Android Auto, "Road ahead bar on the car screen" (`RouteBarPref.carOn`,
   off by default; 10.6, The map). With "Hide when
   nothing is ahead" on (pref `route_bar_hide_empty`, `RouteBarPref.hideEmpty`, off by default;
@@ -11424,6 +11440,12 @@ turns all of it off and brings back the junction's lanes.
   speed limit drop (`Mark.LIMIT_DROP`, the top merge priority) is the new limit's sign at badge
   size: a black-edged rectangle in the US, a red-ring disc elsewhere (4.7, the speed box), the
   number sized in dp.
+- A jam whose cost is known has it beside it in the badge column, in whole minutes ("+7", red on
+  white, 12 dp text; `RouteBar.Delay`), stepped up past badges in the way. It comes from
+  the jams Google names in the route reply (3.4, `jams`), matched to the congested stretches by where
+  they lie (`JamDelays.mark`); a stretch in no named jam shows none. The trip's own loss is no
+  stand-in: a Mumbai route lost 16 minutes with 970 m of it drawn congested. The number travels
+  with the span (`TrafficSpan.delaySeconds`), and a re-check's reply replaces it.
 - A drag on the route bar scrolls it along the route, to the destination at most
   (`RouteBar.Source.maxAheadM`). The labels at its ends say how far ahead they are, and a down
   arrow in the car's place goes back. It goes back by itself `NavRouteBar.BACK_MS` (10 s) after the
@@ -13144,14 +13166,16 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `keepUpdatingNotice` | unset | 1 on, 0 off; unset or below 0 follows the date | remote+adb | `KeepUpdating.kt` | the one-time "Keep Vela updating" notice on a phone with Google's verifier; unset, it shows from `keepUpdatingNoticeFrom` on (15, Keep Vela updating) |
 | `keepUpdatingNoticeFrom` | 20822 (2027-01-04) | 20454 to 22279 (2026-01-01 to 2030-12-31) | remote+adb | `KeepUpdating.kt` | the first day, in days since 1970-01-01 on the phone's calendar, that the "Keep Vela updating" notice shows while `keepUpdatingNotice` is unset (15, Keep Vela updating) |
 | `keepUpdatingShow` | unset | 1 or 2, else none | adb-only | `KeepUpdating.kt` | shows the "Keep Vela updating" notice (1) or the "The update didn't install" message (2) at this launch on any phone, past every other test, and Settings > About's row as on a phone that checks (15, Keep Vela updating) |
-| `lanesBandScale` | 3 (`LaneAhead.BAND_SCALE`) | 1 to 6 | remote+adb | `LaneAhead.kt` | how many times their true width the map draws the lanes before a freeway junction (10.2, Lanes ahead) |
+| `lanesBandOut` | 0.45 (`LaneAhead.BAND_OUT`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera stands back while the lanes are drawn and the junction is far off (10.2, Lanes ahead) |
+| `lanesBandOutM` | 640 (`LaneAhead.BAND_OUT_M`) | 0 to 3000 | remote+adb | `LaneAhead.kt` | how far before the junction that starts to change toward `lanesBandZoom` |
+| `lanesBandScale` | 4 (`LaneAhead.BAND_SCALE`) | 1 to 6 | remote+adb | `LaneAhead.kt` | how many times their true width the map draws the lanes before a freeway junction (10.2, Lanes ahead) |
 | `lanesBandScaleCity` | 2 (`LaneAhead.BAND_SCALE_CITY`) | 1 to 6 | remote+adb | `LaneAhead.kt` | and before any other junction |
 | `lanesBandTilt` | 60 (`LaneGuide.BAND_TILT_DEG`) | 0 to 60 | remote+adb | `LaneGuide.kt` | the drive camera's tilt in degrees while the lane band shows (10.2, Lanes ahead) |
 | `lanesBandZoom` | 0.5 (`LaneAhead.BAND_ZOOM`) | 0 to 2 | remote+adb | `LaneAhead.kt` | zoom levels the drive camera comes closer near a lane decision (10.2, Lanes ahead); 0 leaves the zoom alone |
-| `lanesBandZoomM` | 500 (`LaneAhead.BAND_ZOOM_M`) | 0 to 2000 | remote+adb | `LaneAhead.kt` | how far before the junction it does |
-| `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this show as steps (10.2, Lanes ahead) |
+| `lanesBandZoomM` | 300 (`LaneAhead.BAND_ZOOM_M`) | 0 to 2000 | remote+adb | `LaneAhead.kt` | how far before the junction all of it is there |
+| `lanesChainM` | 1000 (`LaneAhead.CHAIN_M`) | 100 to 3000 | remote+adb | `LaneAhead.kt` | lane decisions closer than this count as one chain, for the lane the arrow is drawn in and the car's lane image (10.2, Lanes ahead) |
 | `lanesHeal` | 1 | switch | remote+adb | `RouteHeal.kt` | a reroute's route whose matched stretches went without lane detail is re-checked on the fast cadence and the same course with lanes replaces it (4.6, Rechecks and faster routes); 0 keeps it |
-| `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the turn card, the car's lane image and the map's lane band show the lanes of the road under the car (10.2, Lanes ahead); 0 shows the junction's lanes as before |
+| `lanesNow` | 1 | switch | remote+adb | `LaneAhead.kt` | the map's lane band and the car's lane image show the lanes of the road under the car, and the phone's turn card the junction's in one row (10.2, Lanes ahead); 0 shows the junction's lanes near the turn only |
 | `lanesNowCityM` | 300 (`LaneAhead.CITY_M`) | 50 to 1500 | remote+adb | `LaneAhead.kt` | how far before a city junction its lanes show |
 | `lanesNowFreewayM` | 2000 (`LaneAhead.FREEWAY_M`) | 300 to 5000 | remote+adb | `LaneAhead.kt` | how far before a freeway junction its lanes show, at the least |
 | `lanesNowFreewayS` | 60 (`LaneAhead.FREEWAY_S`) | 10 to 180 | remote+adb | `LaneAhead.kt` | and in seconds of travel, when that is further |
@@ -13289,7 +13313,8 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `session400Sim` | 0 | 0 to 5 | adb-only | `Session400Sim.kt` | answers the next n searches typed after it is set with HTTP 400 on the phone and sends nothing; 0, then n again, arms it again (3.6, Sessions) |
 | `sessionHeal400` | 1 | switch | remote+adb | `SessionHeal.kt` | a search, suggestion, nearby-places search, place details, dropped-pin lookup or directions request answered HTTP 400 starts a new Google session and is asked once more (3.6, Sessions); 0 reads the 400 as drift |
 | `sessionHealGapMin` | 10 (`SessionHeal.GAP_MIN`) | 1 to 1440 | remote+adb | `SessionHeal.kt` | minutes between two new sessions started after a 400; a 400 within it is drift |
-| `speedSignByRegion` | 1 | switch | remote+adb | `RegionRules.kt` | the speed limit is the American rectangle only when the phone's region is the US or a US territory, the red ring elsewhere, the UK's miles included (10.2); 0 draws the rectangle with miles and the ring with kilometers |
+| `speedSignByPlace` | 1 | switch | remote+adb | `RegionRules.kt` | the speed limit sign follows the country the car is in (4.7, the speed box); 0 leaves it to the phone's region |
+| `speedSignByRegion` | 1 | switch | remote+adb | `RegionRules.kt` | where the place does not tell, the speed limit is the American rectangle only when the phone's region is the US or a US territory, the red ring elsewhere, the UK's miles included (10.2); 0 draws the rectangle with miles and the ring with kilometers |
 | `startJoin` | 1 | switch | remote+adb | `StartJoin.kt` | a drive started off its route's line (a parking lot) is not rerouted until it has reached the line or gone another way (4.6, Rerouting); 0 counts off-route fixes from the first |
 | `startJoinAccM` | 20 (`StartJoin.FIRST_ACC_M`) | 5 to 50 | remote+adb | `StartJoin.kt` | a first fix wider than this does not say whether the drive starts on its line; the first one this good does |
 | `startJoinAwayM` | 300 (`StartJoin.AWAY_M`) | 100 to 1000 | remote+adb | `StartJoin.kt` | a car this much farther from the route's first point than where it started, in a straight line, has gone another way |

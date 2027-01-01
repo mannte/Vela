@@ -208,11 +208,10 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   screen the street word that closes a name is abbreviated as a sign does it ("Court St",
   "W Covell Blvd", "Supreme Court Dr"); the voice says it in full, and says highway numbers as
   drivers do ("I two eighty", "US one oh one").
-- Lane guidance for the road you are on now: near a lane decision the turn card shows the lanes
-  under the car, the ones to be in filled blue, the ones fine for a while dashed, and a turn arrow
-  only once a lane really turns, so no one leaves an exit early. Close junctions show as steps,
-  and the map paints the lanes and a blue band over the ones to use. An exit lane opens beside
-  the road and bends away at its exit, as it does outside. A faster route shows in green, with the
+- Lane guidance for the road you are on now: near a lane decision the map paints the lanes of the
+  road ahead with a blue band over the ones to use, so no one leaves an exit early, and the turn
+  card shows the lanes at the junction. The camera stands back so the split is in view early. An
+  exit lane opens beside the road and bends away at its exit, as it does outside. A faster route shows in green, with the
   lanes that lead onto it and the time it saves. The arrow
   rides in the lane that suits the turn after it. Lane counts come from a downloaded region; where
   the map has none, no lanes show.
@@ -290,15 +289,16 @@ What Vela Maps does today, one line per feature. How each one works is in [SPEC.
   lane to one side.
 - "Route line thickness" draws the route line Thick or Extra thick at every zoom, on the phone and
   the car screen.
-- Your speed and the posted limit. The limit's sign is the "SPEED LIMIT" rectangle when the phone
-  is set to the US, and the red ring elsewhere, in mph in the UK. "Show speed and speed limit"
+- Your speed and the posted limit. The limit's sign is the "SPEED LIMIT" rectangle in the US
+  and the red ring elsewhere, by the country you are in. "Show speed and speed limit"
   hides them. "Show upcoming speed limit changes" shows the next limit on your route and how far
   ahead it starts (looking 100 m to 1 km ahead), on the phone and the car screen.
 - Timed limits follow the clock, such as 100 by day and 130 at night on Dutch motorways. Online
   only for now.
-- "Road ahead bar" (off by default) is a strip on the right with the traffic, lights, stop signs,
+- "Road ahead bar" (off by default) is a strip on the left (on the right with the phone on its side) with the traffic, lights, stop signs,
   crossings, cameras and fuel stations still ahead. Drag it to look further along the route. Tap a
-  fuel station to see the minutes it adds and its price, where one is known, and to add it as a stop. Once on, it stays up for the whole drive; "Hide when nothing is ahead"
+  fuel station to see the minutes it adds and its price, where one is known, and to add it as a stop.
+  A jam shows the minutes it costs, when Google names it. Once on, it stays up for the whole drive; "Hide when nothing is ahead"
   hides it while the next 5 km have none of them. "Road ahead bar on the car screen" (off by
   default, under Settings > Android Auto) shows it on the car screen too, beside the car's cards,
   whatever the phone's switch says.

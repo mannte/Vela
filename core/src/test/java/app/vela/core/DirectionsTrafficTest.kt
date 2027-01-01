@@ -116,4 +116,20 @@ class DirectionsTrafficTest {
         val r = DirectionsParser.parse(Json.parseToJsonElement("[${arr(2, 1 to "[$route]")}]"))[0]
         assertEquals(null, r.typicalRangeSeconds)
     }
+
+    /** A jam's card: `[21][0][0]` its delay in seconds, `[21][2]` its start and length. */
+    private fun card(delayS: Int, start: Int, len: Int) =
+        arr(25, 19 to """[[2,["Slowdown on J St"]]]""", 21 to """[[$delayS,"x"],[$start,"y"],[$start,$len,null,null,1]]""")
+
+    /** Two jams, one in each list, and a stretch no card names (the shape of a Mumbai reply). */
+    @Test fun aJamsCardGivesItsStretchTheDelay() {
+        val block = arr(8, 3 to "[${card(480, 5000, 600)}]", 5 to "[[[2,5000,600],[1,7000,300],[2,8000,400]]]", 7 to "[${card(600, 8000, 400)}]")
+        val spans = DirectionsParser.parse(Json.parseToJsonElement(root(block)))[0].trafficSpans
+        assertEquals(listOf(480.0, null, 600.0), spans.map { it.delaySeconds })
+    }
+
+    @Test fun aCardWithNoDelayOrPlaceIsSkipped() {
+        val block = arr(6, 3 to "[null,[1,2],${card(0, 5000, 600)}]", 5 to "[[[2,5000,600]]]")
+        assertEquals(listOf(null), DirectionsParser.parse(Json.parseToJsonElement(root(block)))[0].trafficSpans.map { it.delaySeconds })
+    }
 }

@@ -250,7 +250,7 @@ object TurnBans {
                 if (s.startMeters < aM) add(s.copy(lengthMeters = minOf(end, aM) - s.startMeters))
                 if (end > bM) {
                     val from = maxOf(s.startMeters, bM)
-                    add(TrafficSpan(s.level, from + extraM, end - from))
+                    add(TrafficSpan(s.level, from + extraM, end - from, s.delaySeconds))
                 }
             }
         }

@@ -798,9 +798,7 @@
     <string name="nav_turn_may_be_banned_short">may not be allowed</string>
     <string name="nav_preview_tap_resume">Preview, tap to resume</string>
     <!-- Lane strip on the turn card (SPEC 10.2, Lanes ahead). -->
-    <string name="nav_lanes_now">Now</string>
-    <string name="nav_lanes_ok_until">Dashed lanes: change within %1$s</string>
-    <string name="nav_lanes_at_junction">At the junction</string>
+    <string name="nav_bar_delay_said">Traffic jam, %1$d min delay</string>
     <string name="nav_lanes_use_said">Use lane %1$s of %2$d</string>
     <string name="nav_rerouting">rerouting…</string>
     <string name="nav_no_signal">No signal</string>
@@ -1611,7 +1609,7 @@
     <string name="settings_turn_instruction_text">Written directions on the turn card</string>
     <string name="settings_turn_instruction_text_hint">Off, the turn card at the top of a drive keeps only its arrow, distance, road signs and lanes; spoken directions are separate and do not change.</string>
     <string name="settings_route_bar">Road ahead bar</string>
-    <string name="settings_route_bar_hint">A strip on the right of the map showing traffic and what is coming up on your route: congestion, lights, stop signs, level crossings, speed bumps, cameras and fuel stations. Drag it to look further ahead, and tap a fuel station to add it as a stop. Portrait only.</string>
+    <string name="settings_route_bar_hint">A strip at the edge of the map showing traffic and what is coming up on your route: congestion, lights, stop signs, level crossings, speed bumps, cameras and fuel stations. Drag it to look further ahead, and tap a fuel station to add it as a stop. It is on the left, and on the right with the phone on its side.</string>
     <string name="settings_route_bar_hide_empty">Hide when nothing is ahead</string>
     <string name="settings_route_bar_hide_empty_hint">Hides the bar while the next 5 km have none of those.</string>
     <string name="settings_font">Font</string>

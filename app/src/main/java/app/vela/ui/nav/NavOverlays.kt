@@ -151,7 +151,7 @@ fun ManeuverBanner(
     nextType: ManeuverType? = null,
     nextRoundabout: app.vela.core.model.RoundaboutGeometry? = null,
     nextRef: String? = null,
-    currentRef: String? = null, // highway ref of the road being driven -> persistent shield chip
+    currentRef: String? = null, // highway ref of the road being driven: an exit's own ref is not drawn when it is this one
     nextDistanceMeters: Double? = null,
     // Destination lines for the ARRIVE step (name + address, either may be blank — offline
     // routing can have only a street, an address, or nothing but the tapped coordinates).
@@ -328,11 +328,6 @@ fun ManeuverBanner(
         // keep the sentence layout.
         val parts = app.vela.core.nav.TurnCard.textParts(full, road, type, rerouting, signs, strings)
         val glance = parts != null
-        // The road you're ON, as its stylized shield - persistent for the whole stretch (user
-        // 2026-07-16: on the TOP card, and always, not only when a maneuver mentions the route).
-        // Skipped when the upcoming maneuver's own chips already show the same route, while
-        // rerouting (the headline owns the row), and on a swiped-ahead step.
-        val cur = app.vela.core.nav.TurnCard.currentShield(currentRef, rerouting, signs, previewing)
         val padV = when {
             compact -> 8.dp
             glance -> 12.dp
@@ -423,10 +418,6 @@ fun ManeuverBanner(
                             modifier = Modifier.weight(1f),
                             resetKey = distText.length,
                         )
-                        if (cur != null) {
-                            Spacer(Modifier.width(8.dp))
-                            SignChip(Sign(isExit = false, label = cur), onBanner = true)
-                        }
                     }
                     // The sign's streets ride beside the exit tab, as Google writes "519B J St".
                     val signRoads = if (showInstructionText) parts?.signRoads.orEmpty() else ""

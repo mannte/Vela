@@ -2098,12 +2098,12 @@ object RouteGeometry {
             for (k in 1 until marks.size) {
                 val m = marks[k]
                 if (m - runEnd > gapM) {
-                    if (runEnd - runStart + stepM >= minM) out += TrafficSpan(span.level, runStart, runEnd - runStart + stepM)
+                    if (runEnd - runStart + stepM >= minM) out += TrafficSpan(span.level, runStart, runEnd - runStart + stepM, span.delaySeconds)
                     runStart = m
                 }
                 runEnd = m
             }
-            if (runEnd - runStart + stepM >= minM) out += TrafficSpan(span.level, runStart, runEnd - runStart + stepM)
+            if (runEnd - runStart + stepM >= minM) out += TrafficSpan(span.level, runStart, runEnd - runStart + stepM, span.delaySeconds)
         }
         return out.sortedBy { it.startMeters }
     }

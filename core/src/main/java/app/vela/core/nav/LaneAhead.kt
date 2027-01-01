@@ -36,7 +36,8 @@ object LaneAhead {
      * left (null when no lane is OK). [stages]: the decisions ahead in order, the first being the
      * next maneuver's junction; one stage alone is the preview of that junction. [band]: the lanes
      * of [now] to paint on the map, first and last index. [arrow]: the one of them the car's arrow
-     * is drawn in ([arrowLane]).
+     * is drawn in ([arrowLane]). [junction]: the next junction's own lanes, the one row the phone's
+     * turn card draws: the map's band already shows the road under the car.
      */
     data class Advice(
         val now: Row,
@@ -45,6 +46,7 @@ object LaneAhead {
         val band: IntRange,
         val arrow: Int,
         val freeway: Boolean,
+        val junction: Row = now,
     )
 
     /** Thresholds, each a tuning dial (SPEC 11.5). */
@@ -60,6 +62,8 @@ object LaneAhead {
         val bandScaleCity: Double = BAND_SCALE_CITY,
         val bandZoom: Double = BAND_ZOOM,
         val bandZoomM: Double = BAND_ZOOM_M,
+        val bandOut: Double = BAND_OUT,
+        val bandOutM: Double = BAND_OUT_M,
         val sideRoads: Boolean = true,
     ) {
         companion object {
@@ -77,6 +81,8 @@ object LaneAhead {
                     bandScaleCity = c.tune("lanesBandScaleCity", BAND_SCALE_CITY).coerceIn(1.0, 6.0),
                     bandZoom = c.tune("lanesBandZoom", BAND_ZOOM).coerceIn(0.0, 2.0),
                     bandZoomM = c.tune("lanesBandZoomM", BAND_ZOOM_M).coerceIn(0.0, 2000.0),
+                    bandOut = c.tune("lanesBandOut", BAND_OUT).coerceIn(0.0, 2.0),
+                    bandOutM = c.tune("lanesBandOutM", BAND_OUT_M).coerceIn(0.0, 3000.0),
                     sideRoads = c.tune("lanesSideRoads", 1.0) >= 0.5,
                 )
             }
@@ -94,13 +100,29 @@ object LaneAhead {
     /** Two lane decisions closer than this are shown as steps. */
     const val CHAIN_M = 1000.0
     /** How many times their true width the map draws the lanes, before a freeway and a city junction. */
-    const val BAND_SCALE = 3.0
+    const val BAND_SCALE = 4.0
     const val BAND_SCALE_CITY = 2.0
     /** The drive camera comes this many zoom levels closer, this far before the junction. */
     const val BAND_ZOOM = 0.5
-    const val BAND_ZOOM_M = 500.0
+    const val BAND_ZOOM_M = 300.0
+    /** Farther off than [BAND_OUT_M] it stays this many levels back instead, so the split is on
+     *  screen from there on. */
+    const val BAND_OUT = 0.45
+    const val BAND_OUT_M = 640.0
     /** At or above this speed a junction is treated as a freeway one, in m/s (about 70 km/h). */
     const val FAST_MPS = 19.4
+
+    /**
+     * Zoom levels the drive camera adds to its own while the lanes are drawn, [toM] meters before
+     * the junction: [Dials.bandOut] back from [Dials.bandOutM] on out, [Dials.bandZoom] closer from
+     * [Dials.bandZoomM] on in, and evenly from one to the other between them, which keeps the split
+     * about where it is on the screen.
+     */
+    fun zoomStep(toM: Double, dials: Dials): Double = when {
+        toM <= dials.bandZoomM -> dials.bandZoom
+        toM >= dials.bandOutM -> -dials.bandOut
+        else -> dials.bandZoom - (dials.bandZoom + dials.bandOut) * (toM - dials.bandZoomM) / (dials.bandOutM - dials.bandZoomM)
+    }
 
     internal val FREEWAY_TYPES = setOf(
         ManeuverType.RAMP_LEFT, ManeuverType.RAMP_RIGHT, ManeuverType.FORK_LEFT, ManeuverType.FORK_RIGHT,
@@ -166,7 +188,7 @@ object LaneAhead {
         val use = now.states.indices.filter { now.states[it] == State.USE }.ifEmpty { return null }
         // A single junction whose lanes look the same as the road now needs no preview.
         val shown = if (stages.size == 1 && stages[0].row.arrows == now.arrows) emptyList() else stages
-        return Advice(now, okUntil, shown, use.first()..use.last(), arrowLane(steps, next, use, stretch.leftSide, dials), freeway)
+        return Advice(now, okUntil, shown, use.first()..use.last(), arrowLane(steps, next, use, stretch.leftSide, dials), freeway, junctionRow(first.lanes))
     }
 
     /**

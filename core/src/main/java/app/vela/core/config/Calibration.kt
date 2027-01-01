@@ -376,6 +376,12 @@ data class Calibration(
             "end" to listOf(7, 3, 3),
             "summaryText" to listOf(1),
             "spans" to listOf(3, 5, 0),
+            // The jams the reply names, in two lists of cards, and a card's delay and place.
+            "jams" to listOf(3, 3),
+            "jamsMore" to listOf(3, 7),
+            "jamDelay" to listOf(21, 0, 0),
+            "jamStart" to listOf(21, 2, 0),
+            "jamLength" to listOf(21, 2, 1),
             // The summary's notes ("This route has tolls."), each with its icon (DirectionsParser.tolls).
             "advisories" to listOf(9),
             // A leg's end block (its address first) and, inside it, the code of the destination's

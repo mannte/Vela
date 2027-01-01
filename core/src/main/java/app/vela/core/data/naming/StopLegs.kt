@@ -116,7 +116,7 @@ object StopLegs {
                 trafficSpans = google.trafficSpans.mapNotNull { s ->
                     val from = maxOf(s.startMeters * k, a)
                     val to = minOf((s.startMeters + s.lengthMeters) * k, b)
-                    if (to - from < 1.0) null else TrafficSpan(s.level, from - a, to - from)
+                    if (to - from < 1.0) null else TrafficSpan(s.level, from - a, to - from, s.delaySeconds)
                 },
                 legTimes = emptyList(),
                 exitSigns = on(google.exitSigns, exitsAt, a, b),
@@ -328,7 +328,7 @@ object StopLegs {
         var spanAt = 0.0
         val spans = ArrayList<TrafficSpan>()
         for ((j, r) in legs.withIndex()) {
-            r.trafficSpans.forEach { s -> spans += TrafficSpan(s.level, (s.startMeters + spanAt) * k, s.lengthMeters * k) }
+            r.trafficSpans.forEach { s -> spans += TrafficSpan(s.level, (s.startMeters + spanAt) * k, s.lengthMeters * k, s.delaySeconds) }
             spanAt += r.distanceMeters
             val ms = r.maneuvers
             for ((i, m) in ms.withIndex()) {

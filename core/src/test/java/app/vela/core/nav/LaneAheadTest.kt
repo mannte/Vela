@@ -172,4 +172,21 @@ class LaneAheadTest {
         val b = LaneAhead.advise(listOf(step(ManeuverType.RAMP_RIGHT, two)), 0, 300.0, 27.0, own, carM = 1700.0, dials = dials)!!
         assertEquals(listOf(AWAY, AWAY, AWAY, USE), b.now.states)
     }
+
+    @Test fun theCardsRowIsTheJunctionsOwnLanesAtEveryDistance() {
+        val a = advise(listOf(step(ManeuverType.RAMP_RIGHT, exitLanes)), 1800.0, 30.0)!!
+        assertEquals(5, a.junction.size)
+        assertEquals(listOf(AWAY, AWAY, AWAY, AWAY, USE), a.junction.states)
+    }
+
+    @Test fun theCameraStandsBackFarOffAndComesCloserAtTheJunction() {
+        val d = LaneAhead.Dials(bandZoom = 0.5, bandZoomM = 300.0, bandOut = 0.45, bandOutM = 640.0)
+        assertEquals(-0.45, LaneAhead.zoomStep(1800.0, d), 1e-9)
+        assertEquals(-0.45, LaneAhead.zoomStep(640.0, d), 1e-9)
+        assertEquals(0.025, LaneAhead.zoomStep(470.0, d), 1e-9)
+        assertEquals(0.5, LaneAhead.zoomStep(300.0, d), 1e-9)
+        assertEquals(0.5, LaneAhead.zoomStep(20.0, d), 1e-9)
+        // Dials the wrong way around step over at one distance, with no division by zero.
+        assertEquals(0.5, LaneAhead.zoomStep(300.0, d.copy(bandOutM = 300.0)), 1e-9)
+    }
 }
