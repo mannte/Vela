@@ -424,6 +424,8 @@ merged node sits in the middle of the junction.
   equal streets cross, gets no road.
 - A light, level crossing or hump counts within `SIGNAL_ON_ROUTE_M = 12` m. Orientation is not
   asked, because a node in the middle of a junction is on two roads.
+- On a motorway a light shows only when the routing region has it on your own road, so a tunnel does
+  not show the lights of the street above it. A ramp meter still shows.
 
 They draw from z15.4, just under the camera's 15.5 floor, above the route line.
 

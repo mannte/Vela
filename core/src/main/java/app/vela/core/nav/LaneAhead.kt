@@ -3,6 +3,7 @@ package app.vela.core.nav
 import app.vela.core.model.Lane
 import app.vela.core.model.ManeuverType
 import app.vela.core.model.Maneuver
+import app.vela.core.model.distanceTo
 
 /**
  * Lane guidance for the road under the car (SPEC 10.2, Lanes ahead). The lanes a junction gives
@@ -379,9 +380,10 @@ object LaneAhead {
  * The lanes of the road along a route, by meters from the route's start (step 0): each [Stretch]
  * a run with one lane count, and the `turn:lanes` markings when the map has them for that run.
  * [sideRoads]: the one-way roads that leave it or join it on the way, in order. [roads]: what
- * kind of road it is, by stretch, with gaps where the map did not say.
+ * kind of road it is, by stretch, with gaps where the map did not say. [lights]: the traffic
+ * lights on the route's own roads.
  */
-class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList(), val roads: List<RoadStretch> = emptyList(), val crossings: List<Crossing> = emptyList()) {
+class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = emptyList(), val roads: List<RoadStretch> = emptyList(), val crossings: List<Crossing> = emptyList(), val lights: List<app.vela.core.model.LatLng> = emptyList()) {
     /** The crossing with every street's lanes known that the route turns at near [m], null for none. */
     fun crossingAt(m: Double): Crossing? = crossings.filter { kotlin.math.abs(it.atM - m) <= CROSSING_M }.minByOrNull { kotlin.math.abs(it.atM - m) }
 
@@ -399,7 +401,7 @@ class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = 
             if (gore) continue
             out += if (before != null && out.lastOrNull()?.toM != before.toM) s.copy(fromM = before.fromM) else s
         }
-        if (out.size == stretches.size) this else LaneProfile(out, sideRoads, roads, crossings)
+        if (out.size == stretches.size) this else LaneProfile(out, sideRoads, roads, crossings, lights)
     }
 
     /** A motorway, or a trunk road as fast as one; another fast road; any other. */
@@ -414,6 +416,14 @@ class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = 
     /** The road just before a junction at [m], null when it is not known. The last meters can
      *  already read as the road taken. */
     fun roadBefore(m: Double): Road? = roadAt(m - AT_JUNCTION_M)?.road
+
+    /**
+     * Whether a traffic light at [loc], [m] meters along the route, is another road's: the route is on
+     * a motorway there and no road of its own has that light, as with a street over a tunnel. The
+     * last [AT_JUNCTION_M] of a ramp can have the light of the street it ends at.
+     */
+    fun lightOfAnotherRoad(m: Double, loc: app.vela.core.model.LatLng): Boolean =
+        roadAt(m)?.road == Road.MOTORWAY && roadAt(m + AT_JUNCTION_M)?.road == Road.MOTORWAY && lights.none { it.distanceTo(loc) <= OWN_LIGHT_M }
 
     /** Whether the route is on a motorway at [m] and stays on one for the next [MOTORWAY_ON_M]: the
      *  end of a ramp, with its light or turn, is not. */
@@ -466,6 +476,8 @@ class LaneProfile(val stretches: List<Stretch>, val sideRoads: List<SideRoad> = 
         const val MOTORWAY_ON_M = 300.0
         /** The lanes of two roads side by side where they join, before the road goes on, are this short. */
         const val GORE_M = 45.0
+        /** The same light in two sources is this close. */
+        const val OWN_LIGHT_M = 20.0
     }
 
     /** Lanes in a row from the [side] edge whose every arrow points that way. */

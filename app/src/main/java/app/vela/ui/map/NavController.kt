@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The nav side of the map screen, carved out of MapViewModel (issue #417, refactor 3, step 1):
@@ -1949,39 +1950,49 @@ internal class NavController(
                     return@launch
                 }
             }
-            val merged = withContext(Dispatchers.Default) {
+            suspend fun merged(profile: app.vela.core.nav.LaneProfile?) = withContext(Dispatchers.Default) {
                 // A STOP SIGN counts when its node is ON the route and its road runs the way you
                 // are going (RouteProjection.stopIsOnRoute, on the raw nodes, before clustering).
                 // OSM maps one sign per approach, so the 120 m corridor also holds the sign for the
                 // street that ENTERS your road (right place, wrong direction) and every sign on
                 // the parallel street a block over (right direction, wrong place); the direction
                 // test alone kept the second kind (user drive 2026-10-01).
-                val onRoute = controlsOnRoute(route, res)
+                val onRoute = controlsOnRoute(route, res, profile)
                 onRoute.groupBy { it.kind }.flatMap { (kind, group) ->
                     app.vela.core.data.MapDeclutter.cluster(group, MapViewModel.CONTROLS_CLUSTER_M) { it.loc }
                         .map { c -> app.vela.core.data.TrafficControl(c.centroid, kind) }
                 }
             }
-            val kept = if (merged.size <= MapViewModel.CONTROLS_ROUTE_CAP) merged else {
+            fun near(merged: List<app.vela.core.data.TrafficControl>) = if (merged.size <= MapViewModel.CONTROLS_ROUTE_CAP) merged else {
                 val lngScale = kotlin.math.cos(Math.toRadians(f.lat))
                 merged.sortedBy {
                     val dLat = it.loc.lat - f.lat; val dLng = (it.loc.lng - f.lng) * lngScale
                     dLat * dLat + dLng * dLng
                 }.take(MapViewModel.CONTROLS_ROUTE_CAP)
             }
+            val known = app.vela.ui.nav.LaneGuide.profileFor(route)
+            val kept = near(merged(known))
             val activeRoute = navSession.state.value.route
             val activePoly = if (activeRoute != null && routeCorridorKey(activeRoute.polyline, activeRoute.distanceMeters) == key) {
                 activeRoute.polyline
             } else {
                 return@launch
             }
-            android.util.Log.i("VelaControls", "route corridor fetched=${res.size} merged=${merged.size} kept=${kept.size}")
+            android.util.Log.i("VelaControls", "route corridor fetched=${res.size} kept=${kept.size}")
             navControlsKey = key
             app.vela.diag.TripNote.add("signs: route set, ${kept.size} on the route of ${res.size} near it")
             host.controlsBox = null // the box cache is superseded; the post-nav viewport refresh repaints fresh
             host.cancelViewportControls() // and kill a box fetch still inside its settle, or it lands on top of this
             _state.update { it.copy(trafficControls = kept) }
             app.vela.car.CarBridge.controls.value = activePoly to kept
+            if (known != null) return@launch
+            // The roads under the line take a moment longer to read, and tell which lights are another road's.
+            val read = withTimeoutOrNull(PROFILE_WAIT_MS) { app.vela.ui.nav.LaneGuide.profile.first { it != null && it.first.polyline == route.polyline } }?.second ?: return@launch
+            val own = near(merged(read))
+            if (own.size == kept.size || navControlsKey != key) return@launch
+            android.util.Log.i("VelaControls", "lights of other roads left out: ${kept.size - own.size}")
+            _state.update { it.copy(trafficControls = own) }
+            app.vela.car.CarBridge.controls.value = app.vela.car.CarBridge.controls.value.first to own
         }
     }
 
@@ -2035,20 +2046,33 @@ private const val DEMO_REPLAN_NEAR_M = 150.0
  *  road running the route's way and not on the far side of a junction (the other direction's,
  *  `RouteProjection.stopsNotFarSide`), and a light, hump or crossing within reach of the line.
  *  Used for the drive's corridor set AND for the whole-view fallback during a drive, so that
- *  whichever path fills the layer, nothing off the route is ever drawn while navigating. */
-internal fun controlsOnRoute(route: app.vela.core.model.Route, all: List<app.vela.core.data.TrafficControl>): List<app.vela.core.data.TrafficControl> {
+ *  whichever path fills the layer, nothing off the route is ever drawn while navigating.
+ *  On a motorway a light counts only when [profile] has it on the route's own road (dial
+ *  `lightsOwnRoad`): the line alone cannot tell a tunnel from the street above it. */
+internal fun controlsOnRoute(
+    route: app.vela.core.model.Route, all: List<app.vela.core.data.TrafficControl>,
+    profile: app.vela.core.nav.LaneProfile? = app.vela.ui.nav.LaneGuide.profileFor(route),
+): List<app.vela.core.data.TrafficControl> {
     val poly = route.polyline
     if (poly.size < 2) return emptyList()
     val cum = app.vela.core.nav.RouteProjection.cumulative(poly)
     val near = app.vela.core.nav.RouteProjection.stopsNotFarSide(poly, cum, all, app.vela.core.nav.RouteProjection.cornersAlong(route, poly, cum))
+    val own = profile?.takeIf { app.vela.ui.AppTune.value("lightsOwnRoad", 1.0) >= 0.5 }
     return near.filter { c ->
         when (c.kind) {
             app.vela.core.data.TrafficControl.Kind.STOP ->
                 app.vela.core.nav.RouteProjection.stopIsOnRoute(poly, cum, c.loc, c.roadBearingDeg)
+            app.vela.core.data.TrafficControl.Kind.SIGNAL -> {
+                val at = app.vela.core.nav.RouteProjection.alongMeters(poly, cum, c.loc, app.vela.core.nav.RouteProjection.SIGNAL_ON_ROUTE_M)
+                at != null && !(own != null && own.lightOfAnotherRoad(at, c.loc))
+            }
             else -> app.vela.core.nav.RouteProjection.signalIsOnRoute(poly, cum, c.loc)
         }
     }
 }
+
+/** How long the drive's lights wait for the route's lane profile. */
+private const val PROFILE_WAIT_MS = 60_000L
 
 /** How often the bridge feed is asked again while a bridge is on the route. */
 private const val BRIDGE_REFRESH_MS = 5 * 60_000L

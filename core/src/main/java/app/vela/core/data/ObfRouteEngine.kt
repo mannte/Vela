@@ -265,6 +265,8 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
         val cum = app.vela.core.nav.RouteProjection.cumulative(polyline)
         val turns = app.vela.core.nav.Crossings.turns(polyline, cum, samples)
         val crossings = ArrayList<app.vela.core.nav.Crossing>()
+        val lights = LinkedHashSet<LatLng>()
+        val lightsRead = HashSet<Long>()
         var last: LaneCand? = null
         // A block at a time, so a long route does not hold all its roads at once.
         for (block in samples.chunked(LANE_BLOCK)) {
@@ -284,6 +286,7 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
                 val c = cands[i].getOrNull(picked[i])
                 last = c
                 reads.add(c?.read)
+                if (c != null && lightsRead.add(c.seg.road.id)) lights += c.seg.road.lights()
                 for (m in turns) if (c != null && m >= smp.m - app.vela.core.nav.LaneProfiles.STEP_M / 2 && m < smp.m + app.vela.core.nav.LaneProfiles.STEP_M / 2) {
                     runCatching { synchronized(routeLock) { crossing(ctxs[i]!!, c, polyline, cum, m) } }.getOrNull()?.let { crossings += it }
                 }
@@ -291,7 +294,15 @@ class ObfRouteEngine(private val obfRootOf: () -> File) : RouteEngine {
                 runCatching { synchronized(routeLock) { sideRoadsNear(ctxs[i]!!, c.seg, smp, polyline, cum, nodesSeen, sides) } }
             }
         }
-        return app.vela.core.nav.LaneProfiles.build(samples, reads, sideRoads = sides, crossings = crossings)
+        return app.vela.core.nav.LaneProfiles.build(samples, reads, sideRoads = sides, crossings = crossings, lights = lights.toList())
+    }
+
+    /** The traffic lights the map has on this road's own nodes. */
+    private fun RouteDataObject.lights(): List<LatLng> {
+        val types = pointTypes ?: return emptyList()
+        return types.indices.filter { k ->
+            types[k]?.any { t -> region.quickGetEncodingRule(t)?.let { it.tag == "highway" && it.value == "traffic_signals" } == true } == true
+        }.map { at(it) }
     }
 
     /** The roads at [smp] that run the route's way. One lookup per hold of the lock, so the speed

@@ -351,4 +351,18 @@ class LaneBandTest {
         assertNotNull(ramp(1500.0, dials.copy(merges = false)))
         assertNotNull(ramp(1500.0, dials.copy(mergeM = 400.0)))
     }
+
+    @Test fun aLightOverAMotorwayIsAnotherRoadsUnlessTheMapHasItOnTheRoute() {
+        val own = line[5]
+        val p = LaneProfile(
+            listOf(LaneProfile.Stretch(0.0, 3000.0, 2, null)),
+            roads = listOf(LaneProfile.RoadStretch(0.0, 2000.0, LaneProfile.Road.MOTORWAY), LaneProfile.RoadStretch(2000.0, 3000.0, LaneProfile.Road.OTHER)),
+            lights = listOf(own),
+        )
+        assertTrue(p.lightOfAnotherRoad(1000.0, line[9]))
+        // A ramp meter, the end of a ramp, and a street.
+        assertEquals(false, p.lightOfAnotherRoad(556.0, own))
+        assertEquals(false, p.lightOfAnotherRoad(1980.0, line[18]))
+        assertEquals(false, p.lightOfAnotherRoad(2500.0, line[22]))
+    }
 }

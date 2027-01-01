@@ -5739,6 +5739,11 @@ since a cluster's centroid sits in the junction's middle. The corridor fetch is 
 - A light, hump or crossing counts within `SIGNAL_ON_ROUTE_M` (12 m) of the route
   (`RouteProjection.signalIsOnRoute`). The cross street's approach, the other carriageway and
   the parallel street are farther. Direction is not tested: a middle node is on two roads.
+- On a motorway or its ramps a light counts only when the routing region has one within 20 m on the
+  route's own road (`LaneProfile.lightOfAnotherRoad`, dial `lightsOwnRoad`), so the lights of a
+  street over a tunnel are left out and a ramp meter stays. The last 60 m of a ramp are left alone.
+  The roads are read with the lanes (10.2, Lanes ahead), after the lights when those are first;
+  with no region installed every light within 12 m shows.
 - A stop sign counts within `STOP_ON_ROUTE_M` (20 m) when its road orientation (0 to 179, from
   the bake) is within 40 degrees of the route's bearing there (`RouteProjection.stopIsOnRoute`,
   `alignedWithRoad`). Direction alone keeps the sign on the parallel street; distance alone
@@ -13331,6 +13336,7 @@ rows are out of order. One row per key on one line, sorted by key with case igno
 | `layerDump` | unset | text | adb-only | `MapLayerDump.kt` | each new value logs the map's layer stack once under `VelaLayers` (`scripts/map-layer-order.sh`); set before the map is created, so restart the app |
 | `letterRouteJoin` | 1 | switch | remote+adb | `NavStrings.kt` | English says a route number written as one letter, a space and the number ("E 4", "A 100") as the letter and the number (9.1); 0 says a compass letter as its word and lets an "A" read as the article |
 | `lightInBubble` | 1 | switch | remote+adb | `TurnCallout.kt` | the turn's light or stop sign in its blue street callout (4.9, Street callouts); 0 leaves the callout plain, stepping off the corner's sign, and the sign on the map. Read when the turn changes |
+| `lightsOwnRoad` | 1 | switch | remote+adb | `NavController.kt` | on a motorway a traffic light shows only when the routing region has it on the route's own road (4.9, traffic controls); 0 shows every light within 12 m of the line |
 | `lineNamedFallback` | 1 | switch | remote+adb | `DirectionsDials.kt` | with the open router silent, Google's top route has its turns named from the map tiles, marked short of names (4.1); 0 sends Google's abbreviated steps |
 | `lodPitch` | 30 | 20 to 90 | remote+adb | `VelaMapView.kt` | tilt in degrees past which far tiles load at a lower zoom; 90 turns tile level of detail off. Read at map creation |
 | `lodRadius` | 1 | 0.5 to 4 | remote+adb | `VelaMapView.kt` | tiles around the center kept at full detail |
