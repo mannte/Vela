@@ -11442,6 +11442,9 @@ real turns to the card (below).
 - It is worked out again every 200 m of travel and at each step, never per fix. It sits above the
   route line and the turn arrows. Route pieces that arrive during the drive are placed over it, so
   the order is checked every second and the band seated again (`MapLayerOrder.laneBandNeedsSeat`).
+  Its layers have a lowest zoom of 8, and the fade by zoom is in their opacity: in the tilted view
+  far tiles load at a lower zoom (`lodPitch`), and a tile under a layer's lowest zoom shows none of it,
+  which ended the lanes in a straight cut ahead.
 - While it shows the drive camera tilts to `lanesBandTilt` (60 degrees) instead of 55. Its zoom
   follows the distance to the junction (`LaneAhead.zoomStep`): from `lanesBandOutM` (640 m) out it
   stands `lanesBandOut` (0.45) zoom levels back from the speed's zoom, so the split is under the

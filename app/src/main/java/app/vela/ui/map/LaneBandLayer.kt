@@ -25,6 +25,13 @@ import org.maplibre.geojson.Point
 internal object LaneBandLayer {
     private const val SRC = "vela-lane-src"
     const val MIN_ZOOM = 15f
+    /** The layers' own lowest zoom. In the tilted view far tiles load at a lower zoom than the map's
+     *  (`lodPitch`), and a tile under a layer's lowest zoom has none of that layer: with it at
+     *  [MIN_ZOOM] the lanes ended in a straight cut at a tile's edge until the car came near. */
+    private const val TILE_ZOOM = 8f
+    /** How far those tiles may simplify the lanes, in tile pixels: at the default a lane's piece is
+     *  small enough to drop out. */
+    private const val TOLERANCE = 0.05f
 
     /** What each map shows: the phone's and the car's can be up at once. */
     private val last = java.util.WeakHashMap<Style, LaneBand.Drawing>()
@@ -42,7 +49,7 @@ internal object LaneBandLayer {
     fun apply(style: Style, d: LaneBand.Drawing?, dark: Boolean) {
         if (d == null) { if (last[style] != null || style.getSource(SRC) != null) clear(style); return }
         val src = style.getSourceAs<GeoJsonSource>(SRC)
-        if (src == null) style.addSource(GeoJsonSource(SRC, features(d), GeoJsonOptions().withMaxZoom(18)))
+        if (src == null) style.addSource(GeoJsonSource(SRC, features(d), GeoJsonOptions().withMaxZoom(18).withTolerance(TOLERANCE)))
         else if (d !== last[style]) src.setGeoJson(features(d))
         last[style] = d
         if (MapLayerOrder.laneBandNeedsSeat(StyleStack(style))) {
@@ -85,14 +92,21 @@ internal object LaneBandLayer {
     private const val FADE_CUTS = 4
 
     private fun addLayers(style: Style, dark: Boolean) {
-        val fade = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(MIN_ZOOM, 0f), Expression.stop(MIN_ZOOM + 0.7f, Expression.get("o")))
+        // The fade by zoom is the layer's and the fade by place is the color's: with both in one
+        // expression a tile gets the values of its own zoom, and a far one would be clear.
+        val fade = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(MIN_ZOOM, 0f), Expression.stop(MIN_ZOOM + 0.7f, 1f))
+        fun color(hex: String): Expression {
+            val c = android.graphics.Color.parseColor(hex)
+            fun n(v: Int) = Expression.literal(v)
+            return Expression.rgba(n(android.graphics.Color.red(c)), n(android.graphics.Color.green(c)), n(android.graphics.Color.blue(c)), Expression.get("o"))
+        }
         val thin = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(15, 1f), Expression.stop(18, 2.4f), Expression.stop(20, 4f))
         fun kind(k: String) = Expression.eq(Expression.get("k"), Expression.literal(k))
         // No antialiasing: it would draw a hairline where two quads meet. The lines cover the edges.
-        fun fill(color: String) = arrayOf(PropertyFactory.fillColor(color), PropertyFactory.fillAntialias(false), PropertyFactory.fillOpacity(fade))
+        fun fill(hex: String) = arrayOf(PropertyFactory.fillColor(color(hex)), PropertyFactory.fillAntialias(false), PropertyFactory.fillOpacity(fade))
         val thick = Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(15, 2f), Expression.stop(18, 6f), Expression.stop(20, 10f))
         fun stroke(width: Expression = thin) = arrayOf(
-            PropertyFactory.lineColor("#FFFFFF"), PropertyFactory.lineWidth(width), PropertyFactory.lineOpacity(fade),
+            PropertyFactory.lineColor(color("#FFFFFF")), PropertyFactory.lineWidth(width), PropertyFactory.lineOpacity(fade),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         )
         val road = if (dark) "#39424E" else "#7C8794"
@@ -107,7 +121,7 @@ internal object LaneBandLayer {
         )
         var slot = MapLayerOrder.laneBand(StyleStack(style))
         for (l in layers) {
-            l.minZoom = MIN_ZOOM - 0.5f
+            l.minZoom = TILE_ZOOM
             style.place(l, slot)
             slot = MapLayerOrder.Slot.Above(l.id)
         }
